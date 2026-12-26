@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "send-to-agent"
+version = "0.1.0"
+description = "Send Instagram Reels, YouTube Shorts, TikTok, X, and LinkedIn videos from your phone to any AI coding agent (Antigravity, Codex, Claude Code, Cursor) via your own free Cloudflare Worker + local MCP server."
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.28.0",
+    "mcp>=2.0.0",
+    "yt-dlp>=2025.1.0",
+]
+
+[project.optional-dependencies]
+transcribe = [
+    "faster-whisper>=1.1.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.24.0",
+]
+
+[project.scripts]
+send-to-agent-mcp = "send_to_agent.server:main"
+send-to-agent = "send_to_agent.setup_wizard:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/send_to_agent"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

@@ -1,0 +1,24 @@
+# Personal secrets & generated mobile shortcut exports (NEVER commit!)
+.env
+.dev.vars
+*.secrets.env
+*.secrets.json
+*android.json
+shortcuts.json
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node / Cloudflare
+node_modules/
+.cloudflare/
+dist/
+
+# Local media & SQLite data
+data/
+*.db
+*.db-shm
+*.db-wal
