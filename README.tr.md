@@ -54,13 +54,26 @@ Bir proje üzerinde çalışırken telefonunda Instagram, YouTube Shorts, TikTok
 
 ## 60 Saniyede Hızlı Kurulum
 
-### Yöntem 1: Yapay Zeka Ajanına Kurdur (En Kolayı)
+### Yöntem 1: Tek Satır Otomatik Kurulum (Önerilen)
+Repoyu indirir, bağımlılıkları (isteğe bağlı \$0 lokal Whisper transkriptiyle) kurar, bilgisayarındaki AI ajanlarına `SKILL.md` dosyasını otomatik yerleştirir, **kendi ücretsiz Cloudflare hesabına** Worker'ı yayınlar ve telefonuna atacağın `ajanina-yolla-android.json` dosyasını doğrudan Masaüstüne çıkarır:
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/install.ps1 | iex
+```
+
+**macOS / Linux:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/install.sh | bash
+```
+
+### Yöntem 2: Yapay Zeka Ajanına Kurdur
 Antigravity, Codex, Claude Code veya Cursor'a şunu yaz:
 ```text
 https://github.com/ahmetsozerii/send-to-agent reposunu indir ve skills/send-to-agent/SKILL.md içindeki Workflow B adımlarını izleyerek MCP sunucusunu kur, kendi Cloudflare hesabıma Worker'ı deploy et ve telefonum için ajanina-yolla-android.json dosyasını üret.
 ```
 
-### Yöntem 2: Terminal Kurulum Sihirbazı (3 Komut)
+### Yöntem 3: Manuel Terminal Kurulumu (3 Komut)
 **Gereksinimler:** [Node.js 22+](https://nodejs.org/), [uv](https://docs.astral.sh/uv/) ve keyframe için opsiyonel [ffmpeg](https://ffmpeg.org/).
 
 ```powershell

@@ -55,13 +55,26 @@ With **`send-to-agent`**:
 
 ## 60-Second Quickstart
 
-### Option 1: Let Your AI Agent Install It Automatically
+### Option 1: One-Line Installer (Recommended)
+Automatically clones the repo, installs dependencies (with optional \$0 local Whisper transcription), installs `SKILL.md` for your detected AI agents, deploys to **your own** free Cloudflare account, and exports your ready-to-import Android JSON file right onto your Desktop:
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/install.ps1 | iex
+```
+
+**macOS / Linux:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/install.sh | bash
+```
+
+### Option 2: Let Your AI Agent Install It Automatically
 Give your AI coding agent (Antigravity, Codex, Claude Code, or Cursor) this prompt:
 ```text
 Clone https://github.com/ahmetsozerii/send-to-agent and follow skills/send-to-agent/SKILL.md (Workflow B) to install the MCP server, deploy the Worker to my Cloudflare account, and export my Android HTTP Shortcuts JSON file.
 ```
 
-### Option 2: Manual CLI Setup (3 Commands)
+### Option 3: Manual CLI Setup (3 Commands)
 **Prerequisites:** [Node.js 22+](https://nodejs.org/), [uv](https://docs.astral.sh/uv/), and optional [ffmpeg](https://ffmpeg.org/) (for keyframes).
 
 ```bash
