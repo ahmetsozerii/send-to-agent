@@ -1,4 +1,11 @@
 import { env } from "cloudflare:workers";
+import {
+	renderDashboardHtml,
+	renderIconPng,
+	renderManifest,
+	renderServiceWorker,
+	renderShareTargetHtml,
+} from "./pwa.ts";
 
 const MAX_BODY_BYTES = 32 * 1024;
 const VALID_STATUSES = new Set(["unread", "downloaded", "processed", "archived"]);
@@ -551,173 +558,38 @@ async function handleDeleteInboxItem(id: string): Promise<Response> {
 	return jsonResponse({ deleted: true, id });
 }
 
-function renderDashboardHtml(): Response {
-	const html = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>send-to-agent Inbox</title>
-<style>
-  :root { color-scheme: dark; }
-  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #0d1117; color: #e6edf3; }
-  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 16px 64px; }
-  h1 { margin: 0 0 6px; font-size: 24px; }
-  .sub { color: #8b949e; margin: 0 0 20px; font-size: 14px; }
-  .card { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; }
-  input, select, button { font: inherit; border-radius: 8px; border: 1px solid #30363d; padding: 8px 12px; background: #0d1117; color: #e6edf3; }
-  input { flex: 1; min-width: 180px; }
-  button { background: #10b981; border-color: #10b981; color: #052e16; font-weight: 600; cursor: pointer; }
-  button.sec { background: #21262d; border-color: #30363d; color: #e6edf3; }
-  button.del { background: transparent; border-color: #f85149; color: #f85149; padding: 4px 10px; font-size: 12px; }
-  .item { border-top: 1px solid #21262d; padding: 12px 0; }
-  .item:first-child { border-top: none; }
-  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; margin-right: 6px; background: #21262d; color: #79c0ff; }
-  .pill.agent { color: #34d399; }
-  .pill.status { color: #fbbf24; }
-  a { color: #58a6ff; text-decoration: none; word-break: break-all; }
-  .meta { font-size: 13px; color: #8b949e; margin-top: 6px; }
-  .summary { margin-top: 8px; font-size: 14px; line-height: 1.5; color: #c9d1d9; white-space: pre-wrap; }
-</style>
-</head>
-<body>
-<div class="wrap">
-  <h1>send-to-agent Inbox</h1>
-  <p class="sub">Your personal multi-platform, multi-agent cloud inbox (Cloudflare Workers + D1).</p>
-
-  <div class="card">
-    <div class="row">
-      <input id="token" type="password" placeholder="Paste your INGEST_TOKEN (stored only in this browser tab)">
-      <button onclick="saveToken()">Connect</button>
-    </div>
-  </div>
-
-  <div id="app" style="display:none">
-    <div class="card">
-      <div class="row" style="margin-bottom:8px">
-        <input id="newUrl" placeholder="Paste Instagram / YouTube / TikTok / X / LinkedIn URL...">
-        <select id="newAgent">
-          <option value="all">Agent: All</option>
-          <option value="antigravity">Antigravity</option>
-          <option value="codex">Codex</option>
-          <option value="claude">Claude Code</option>
-          <option value="cursor">Cursor</option>
-        </select>
-        <select id="newIntent">
-          <option value="apply">Apply to Project</option>
-          <option value="learn">Learn &amp; Archive</option>
-          <option value="skill">Turn into Skill</option>
-          <option value="idea">Idea</option>
-        </select>
-      </div>
-      <div class="row">
-        <input id="newNote" placeholder="Optional note (e.g. 'Try this workflow in our backend')">
-        <button onclick="addItem()">Send to Agent</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="row" style="margin-bottom:12px">
-        <select id="filterStatus" onchange="loadItems()">
-          <option value="all">Status: All</option>
-          <option value="unread">Unread</option>
-          <option value="downloaded">Downloaded</option>
-          <option value="processed">Processed</option>
-          <option value="archived">Archived</option>
-        </select>
-        <select id="filterAgent" onchange="loadItems()">
-          <option value="all">Agent: All</option>
-          <option value="antigravity">Antigravity</option>
-          <option value="codex">Codex</option>
-          <option value="claude">Claude Code</option>
-          <option value="cursor">Cursor</option>
-        </select>
-        <button class="sec" onclick="loadItems()">Refresh</button>
-      </div>
-      <div id="list">Loading...</div>
-    </div>
-  </div>
-</div>
-<script>
-const tokenInput = document.getElementById('token');
-const appEl = document.getElementById('app');
-const listEl = document.getElementById('list');
-function getToken(){ return sessionStorage.getItem('s2a_token') || ''; }
-function saveToken(){
-  const v = tokenInput.value.trim();
-  if(!v) return;
-  sessionStorage.setItem('s2a_token', v);
-  appEl.style.display = 'block';
-  loadItems();
-}
-async function api(path, opts={}){
-  const res = await fetch(path, { ...opts, headers: { 'Authorization': 'Bearer ' + getToken(), 'Content-Type': 'application/json', ...(opts.headers||{}) } });
-  if(res.status === 401){ alert('Unauthorized: check your INGEST_TOKEN'); throw new Error('401'); }
-  return res.json();
-}
-function esc(s){ const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
-async function loadItems(){
-  const st = document.getElementById('filterStatus').value;
-  const ag = document.getElementById('filterAgent').value;
-  const data = await api('/inbox?status=' + encodeURIComponent(st) + '&agent=' + encodeURIComponent(ag) + '&limit=50');
-  if(!data.items || data.items.length === 0){ listEl.innerHTML = '<p class="meta">No items yet.</p>'; return; }
-  listEl.innerHTML = data.items.map(it =>
-    '<div class="item">' +
-      '<div class="row" style="justify-content:space-between;align-items:center">' +
-        '<div><span class="pill">' + esc(it.platform) + '</span><span class="pill agent">@' + esc(it.target_agent) + '</span><span class="pill status">' + esc(it.status) + '</span></div>' +
-        '<button class="del" onclick="delItem(\\'' + esc(it.id) + '\\')">Delete</button>' +
-      '</div>' +
-      '<div style="margin-top:6px"><a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.url) + '</a></div>' +
-      (it.note ? '<div class="meta">Note: ' + esc(it.note) + '</div>' : '') +
-      (it.summary ? '<div class="summary">' + esc(it.summary) + '</div>' : '') +
-      '<div class="meta">' + esc(it.created_at) + ' • intent: ' + esc(it.intent) + (it.tags ? ' • tags: ' + esc(it.tags) : '') + '</div>' +
-    '</div>'
-  ).join('');
-}
-async function addItem(){
-  const url = document.getElementById('newUrl').value.trim();
-  if(!url) return;
-  await api('/inbox', { method: 'POST', body: JSON.stringify({
-    url,
-    target_agent: document.getElementById('newAgent').value,
-    intent: document.getElementById('newIntent').value,
-    note: document.getElementById('newNote').value.trim(),
-    source: 'web-dashboard'
-  })});
-  document.getElementById('newUrl').value = '';
-  document.getElementById('newNote').value = '';
-  loadItems();
-}
-async function delItem(id){ await api('/inbox/' + encodeURIComponent(id), { method: 'DELETE' }); loadItems(); }
-if(getToken()){ tokenInput.value = getToken(); appEl.style.display = 'block'; loadItems(); }
-</script>
-</body>
-</html>`;
-	return new Response(html, {
-		status: 200,
-		headers: {
-			"Content-Type": "text/html; charset=utf-8",
-			"Cache-Control": "no-store",
-		},
-	});
-}
-
 export default {
 	async fetch(request: Request): Promise<Response> {
 		const url = new URL(request.url);
 		try {
-			if (request.method === "GET" && url.pathname === "/") {
-				return renderDashboardHtml();
-			}
-
-			if (request.method === "GET" && url.pathname === "/health") {
-				return jsonResponse({
-					ok: true,
-					service: "send-to-agent-inbox",
-					supported_platforms: ["instagram", "youtube", "tiktok", "x", "linkedin"],
-					timestamp: new Date().toISOString(),
-				});
+			if (request.method === "GET") {
+				if (url.pathname === "/") {
+					return renderDashboardHtml();
+				}
+				if (url.pathname === "/share" || url.pathname === "/share/") {
+					return renderShareTargetHtml();
+				}
+				if (url.pathname === "/manifest.webmanifest") {
+					return renderManifest();
+				}
+				if (url.pathname === "/sw.js") {
+					return renderServiceWorker();
+				}
+				if (url.pathname === "/icon-192.png") {
+					return renderIconPng(192);
+				}
+				if (url.pathname === "/icon-512.png") {
+					return renderIconPng(512);
+				}
+				if (url.pathname === "/health") {
+					return jsonResponse({
+						ok: true,
+						service: "send-to-agent-inbox",
+						pwa_share_target: true,
+						supported_platforms: ["instagram", "youtube", "tiktok", "x", "linkedin"],
+						timestamp: new Date().toISOString(),
+					});
+				}
 			}
 
 			const authorized = await verifyBearerToken(request, env.INGEST_TOKEN);

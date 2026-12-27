@@ -55,9 +55,9 @@ If `get_setup_status` fails or the user asks you to install `send-to-agent`:
 1. Ensure `mcp-server/` dependencies are installed:
    - Basic (native video agents): `cd mcp-server && uv sync`
    - With free local speech-to-text (for Codex / Claude Code / Cursor): `cd mcp-server && uv sync --extra transcribe`
-2. Deploy the user's **own personal Cloudflare Worker** (`worker/`):
-   - Never touch existing Cloudflare Workers/sites on their account; this deploys an isolated Worker named `send-to-agent-inbox` with its own D1 database `send-to-agent-db` and `traces: false` ($0 free tier).
-   - Run `cd worker && npm install && npx cf auth login`, then run `cd ../mcp-server && uv run send-to-agent setup --deploy --lang <tr|en>`.
+2. Deploy the user's **own personal Cloudflare Worker** (`worker/` — requires Node.js `^22.19.0 || ^24.11.0 || >=26.0.0`, only needed for 24/7 phone sharing; skip if the user only pastes links in chat):
+   - Never touch existing Cloudflare Workers/sites on their account; this deploys an isolated Worker named `send-to-agent-inbox` with its own D1 database `send-to-agent-db`, built-in Android PWA Web Share Target (`/manifest.webmanifest`, `/sw.js`, `/share`), and `traces: false` ($0 free tier).
+   - Run `cd worker && npm install && npx cf auth login`, then run `cd ../mcp-server && uv run send-to-agent setup --deploy --lang <tr|en>` (auto-detects the deployed Worker URL from `cf deploy` output).
 3. Register `send-to-agent-mcp` in the user's AI agent MCP configuration (setting `SEND_TO_AGENT_DEFAULT_AGENT` to `antigravity`, `codex`, `claude`, or `cursor` if they use multiple agents on the same computer).
-4. Hand the user the generated `ajanina-yolla-android.json` (or `send-to-agent-android.json`) file path together with `docs/setup-guide.md` / `docs/setup-guide.tr.md` and the HTTP Shortcuts app store links so they can import it onto their phone in 1 tap.
-5. Remind the user never to commit or share the generated `*-android.json` or `.env` file publicly because it contains their personal `INGEST_TOKEN`.
+4. Hand the user their personal Android PWA setup link (`https://<worker>/#token=<token>` — no Play Store app or JSON transfer needed!) OR the optional `ajanina-yolla-android.json` file + `docs/setup-guide.md` / `docs/setup-guide.tr.md` (iOS uses manual Apple Shortcuts).
+5. Remind the user never to commit or share `.env`, the `#token=...` PWA link, or generated `*-android.json` files publicly because they contain their personal `INGEST_TOKEN`.

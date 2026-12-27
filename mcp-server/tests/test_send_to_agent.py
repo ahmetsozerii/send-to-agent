@@ -183,3 +183,19 @@ async def test_mcp_server_registers_all_tools(
     status = json.loads(await server.get_setup_status())
     assert status["saved_items_count"] == 0
     assert status["cloud_inbox"]["configured"] is False
+
+
+def test_extract_worker_url_from_cf_deploy_output() -> None:
+    from send_to_agent.setup_wizard import extract_worker_url_from_output
+
+    sample = (
+        "  Uploaded send-to-agent-inbox (3.12 sec)\n"
+        "  Deployed send-to-agent-inbox triggers (1.41 sec)\n"
+        "    https://send-to-agent-inbox.demo-user.workers.dev\n"
+        "  Current Version ID: 11111111-2222-3333-4444-555555555555\n"
+    )
+    assert (
+        extract_worker_url_from_output(sample)
+        == "https://send-to-agent-inbox.demo-user.workers.dev"
+    )
+    assert extract_worker_url_from_output("no url here") == ""

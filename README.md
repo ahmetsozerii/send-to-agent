@@ -48,15 +48,15 @@ With **`send-to-agent`**:
   - **Video-native agents (Antigravity / Gemini):** Inspect the downloaded `.mp4` directly (frames + audio).
   - **Text/Image agents (Codex, Claude Code, Cursor, Windsurf):** Automatic **\$0 local `faster-whisper` audio transcription** + **`ffmpeg` keyframe screenshots** — zero OpenAI/cloud API fees!
 - **Multi-Agent Routing from One Phone:** Use one phone and one Worker to send videos to **Antigravity**, **Codex**, **Claude Code**, or **Cursor** separately on the same computer (`target_agent` channel routing).
-- **1-Tap Phone Setup:** The CLI wizard generates a ready-to-import Android **HTTP Shortcuts** `.json` file (`send-to-agent-android.json` / `ajanina-yolla-android.json`) with your URL, token, custom icon, and agent picker pre-filled.
-- **Built-in Web Dashboard:** Visit your Worker URL (`https://send-to-agent-inbox.<you>.workers.dev/`) and unlock your personal inbox from any browser with your token.
+- **Zero-App Android Setup (Built-in PWA Share Target!):** Open your personal Worker URL in Android Chrome → tap **Install App** → **"Ajanına Yolla"** appears directly inside Instagram, YouTube, TikTok, X & LinkedIn Share menus with its own icon — **no Play Store app, no APK, no JSON transfer needed!** *(Android HTTP Shortcuts `.json` export and iOS manual Shortcuts guides are also included.)*
+- **Built-in Web Dashboard & 1-Tap Auto-Send:** Visit your Worker URL (`https://send-to-agent-inbox.<you>.workers.dev/`) to browse your inbox, toggle 1-tap auto-send, or paste links from any device.
 
 ---
 
 ## 60-Second Quickstart
 
-### Option 1: One-Line Installer (Recommended)
-Automatically clones the repo, installs dependencies (with optional \$0 local Whisper transcription), installs `SKILL.md` for your detected AI agents, deploys to **your own** free Cloudflare account, and exports your ready-to-import Android JSON file right onto your Desktop:
+### Option 1: One-Line Bilingual Installer (Recommended)
+Asks your language (**Turkish / English**), checks **Git**, **`uv`**, and **Node.js `22.19+` / `24.11+`**, installs dependencies (with optional \$0 local Whisper transcription), installs `SKILL.md`, deploys to **your own** free Cloudflare account, **auto-detects your Worker URL**, and prints your **1-tap Android PWA setup link** + MCP config snippet for your chosen AI agent:
 
 **Windows (PowerShell):**
 ```powershell
@@ -75,7 +75,7 @@ Clone https://github.com/ahmetsozerii/send-to-agent and follow skills/send-to-ag
 ```
 
 ### Option 3: Manual CLI Setup (3 Commands)
-**Prerequisites:** [Node.js 22+](https://nodejs.org/), [uv](https://docs.astral.sh/uv/), and optional [ffmpeg](https://ffmpeg.org/) (for keyframes).
+**Prerequisites:** [Git](https://git-scm.com/), [Python 3.11+](https://www.python.org/) + [uv](https://docs.astral.sh/uv/), [Node.js 22.19+ / 24.11+](https://nodejs.org/) *(only for Cloudflare Worker)*, and optional [ffmpeg](https://ffmpeg.org/) *(for keyframes)*.
 
 ```bash
 # 1. Clone and install the local Python MCP server

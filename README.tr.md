@@ -47,15 +47,15 @@ Bir proje üzerinde çalışırken telefonunda Instagram, YouTube Shorts, TikTok
   - **Antigravity / Gemini:** İndirilen `.mp4` videosunu doğrudan izleyip dinler.
   - **Codex, Claude Code, Cursor, Windsurf:** Bilgisayarında tamamen ücretsiz ve offline çalışan **`faster-whisper`** (sesi metne döker) + **`ffmpeg`** (videodan kilit ekran görüntüleri çıkarır) ile videoyu eksiksiz anlar — sıfır ekstra API ücreti!
 - **Tek Bilgisayarda Çoklu Ajan Desteği:** Tek telefon ve tek Cloudflare Worker üzerinden **Antigravity**, **Codex**, **Claude Code** ve **Cursor**'a ayrı ayrı video yollayabilirsin.
-- **Tek Tık Android İçe Aktarma Dosyası:** Kurulum sihirbazı sana özel URL + token + **"Ajanına Yolla"** etiketi + ikon + ajan seçici içeren **`ajanina-yolla-android.json`** dosyasını hazır üretir; telefona atıp içe aktarman yeterli!
-- **Dahili Mini Web Arayüzü:** Kendi Worker adresini tarayıcıda açıp token'ınla gelen kutunu ve özetleri görebilirsin.
+- **Ekstra Uygulamasız Android Kurulumu (Dahili PWA Share Target!):** Kişisel Worker linkini Android Chrome'da aç → **"Install App / Uygulamayı Yükle"** de → **"Ajanına Yolla"** kendi logosuyla doğrudan Instagram, YouTube, TikTok, X ve LinkedIn'in **Paylaş** menüsünde görünür (**Play Store yok, APK yok, JSON aktarma yok!**) *(Alternatif olarak Android HTTP Shortcuts `.json` ve iOS manuel Kestirme rehberleri de dahildir.)*
+- **Dahili Web Arayüzü & Tek Dokunuş Otomatik Gönder:** Kendi Worker adresini tarayıcıda açıp gelen kutunu görebilir, 1-Tap Auto-Send modunu açabilir veya bilgisayardan link ekleyebilirsin.
 
 ---
 
 ## 60 Saniyede Hızlı Kurulum
 
-### Yöntem 1: Tek Satır Otomatik Kurulum (Önerilen)
-Repoyu indirir, bağımlılıkları (isteğe bağlı \$0 lokal Whisper transkriptiyle) kurar, bilgisayarındaki AI ajanlarına `SKILL.md` dosyasını otomatik yerleştirir, **kendi ücretsiz Cloudflare hesabına** Worker'ı yayınlar ve telefonuna atacağın `ajanina-yolla-android.json` dosyasını doğrudan Masaüstüne çıkarır:
+### Yöntem 1: Tek Satır Çift Dilli Kurulum (Önerilen)
+En başta **Türkçe / English** dilini sorar; **Git**, **`uv`** ve **Node.js `22.19+` / `24.11+`** kontrolü yapar, repoyu `~/.send-to-agent/repo` içine indirir, seçtiğin ajana göre bağımlılıkları (isteğe bağlı \$0 lokal Whisper ile) kurar, **kendi ücretsiz Cloudflare hesabına** Worker'ı yayınlayıp **Worker URL'sini otomatik algılar** ve sana özel **Android PWA kurulum linki** ile seçtiğin ajanın MCP bloğunu verir:
 
 **Windows (PowerShell):**
 ```powershell
@@ -74,7 +74,7 @@ https://github.com/ahmetsozerii/send-to-agent reposunu indir ve skills/send-to-a
 ```
 
 ### Yöntem 3: Manuel Terminal Kurulumu (3 Komut)
-**Gereksinimler:** [Node.js 22+](https://nodejs.org/), [uv](https://docs.astral.sh/uv/) ve keyframe için opsiyonel [ffmpeg](https://ffmpeg.org/).
+**Gereksinimler:** [Git](https://git-scm.com/), [Python 3.11+](https://www.python.org/) + [uv](https://docs.astral.sh/uv/), [Node.js 22.19+ / 24.11+](https://nodejs.org/) *(yalnızca Cloudflare Worker için)* ve keyframe için opsiyonel [ffmpeg](https://ffmpeg.org/).
 
 ```powershell
 # 1. Repoyu indir ve lokal Python MCP sunucusunu kur

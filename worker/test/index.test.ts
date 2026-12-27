@@ -18,17 +18,63 @@ interface InboxItem {
 }
 
 describe("send-to-agent-inbox worker", () => {
-	it("serves dashboard HTML and health endpoint without auth", async () => {
+	it("serves PWA manifest, service worker, icons, share target, and health without auth", async () => {
 		const dashRes = await exports.default.fetch("https://example.com/");
 		expect(dashRes.status).toBe(200);
 		expect(dashRes.headers.get("Content-Type")).toContain("text/html");
-		expect(await dashRes.text()).toContain("send-to-agent Inbox");
+		const dashHtml = await dashRes.text();
+		expect(dashHtml).toContain("send-to-agent");
+		expect(dashHtml).toContain("/manifest.webmanifest");
+
+		const shareRes = await exports.default.fetch(
+			"https://example.com/share?url=https://www.instagram.com/reel/Abc123/",
+		);
+		expect(shareRes.status).toBe(200);
+		expect(shareRes.headers.get("Content-Type")).toContain("text/html");
+		expect(await shareRes.text()).toContain("Ajanına Yolla");
+
+		const manifestRes = await exports.default.fetch("https://example.com/manifest.webmanifest");
+		expect(manifestRes.status).toBe(200);
+		expect(manifestRes.headers.get("Content-Type")).toContain("application/manifest+json");
+		const manifest = await manifestRes.json<{
+			short_name: string;
+			share_target: { action: string; method: string };
+			icons: Array<{ src: string; sizes: string }>;
+		}>();
+		expect(manifest.short_name).toBe("Ajanına Yolla");
+		expect(manifest.share_target.action).toBe("/share");
+		expect(manifest.share_target.method).toBe("GET");
+		expect(manifest.icons.length).toBeGreaterThanOrEqual(2);
+
+		const swRes = await exports.default.fetch("https://example.com/sw.js");
+		expect(swRes.status).toBe(200);
+		expect(swRes.headers.get("Content-Type")).toContain("application/javascript");
+		expect(await swRes.text()).toContain("fetch");
+
+		const icon192 = await exports.default.fetch("https://example.com/icon-192.png");
+		expect(icon192.status).toBe(200);
+		expect(icon192.headers.get("Content-Type")).toBe("image/png");
+		const pngBytes = new Uint8Array(await icon192.arrayBuffer());
+		// PNG magic header: 0x89 0x50 0x4E 0x47
+		expect(pngBytes[0]).toBe(0x89);
+		expect(pngBytes[1]).toBe(0x50);
+		expect(pngBytes[2]).toBe(0x4e);
+		expect(pngBytes[3]).toBe(0x47);
+
+		const icon512 = await exports.default.fetch("https://example.com/icon-512.png");
+		expect(icon512.status).toBe(200);
+		expect(icon512.headers.get("Content-Type")).toBe("image/png");
 
 		const healthRes = await exports.default.fetch("https://example.com/health");
 		expect(healthRes.status).toBe(200);
-		const body = await healthRes.json<{ ok: boolean; service: string }>();
+		const body = await healthRes.json<{
+			ok: boolean;
+			service: string;
+			pwa_share_target: boolean;
+		}>();
 		expect(body.ok).toBe(true);
 		expect(body.service).toBe("send-to-agent-inbox");
+		expect(body.pwa_share_target).toBe(true);
 	});
 
 	it("rejects unauthorized requests", async () => {

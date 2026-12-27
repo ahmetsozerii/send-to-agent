@@ -1,64 +1,92 @@
 # Visual Mobile & Desktop Setup Guide
 
 <p align="center">
-  <img src="../assets/android-setup-steps.jpg" alt="Android 60-Second Setup Guide" width="100%" />
+  <img src="../assets/android-setup-steps.jpg" alt="Mobile Setup Overview" width="100%" />
 </p>
 
-## 1. Download the Free Mobile App
+## 0. System Requirements
 
-### Android
-Install **HTTP Shortcuts** (100% free & open source, no ads):
-- **Google Play Store:** https://play.google.com/store/apps/details?id=ch.rmy.android.http_shortcuts
-- **F-Droid (Open Source):** https://f-droid.org/packages/ch.rmy.android.http_shortcuts/
-
-### iOS (iPhone / iPad)
-Install **Apple Shortcuts** (built-in on iOS, free):
-- **App Store:** https://apps.apple.com/app/shortcuts/id915249334
+- **Required for local MCP setup (Direct Link Mode — works without Cloudflare):**
+  - **Git** (used by `install.ps1` / `install.sh` to clone the repo into `~/.send-to-agent/repo`)
+  - **Python `>= 3.11`** and **`uv`**
+- **Required ONLY for 24/7 Phone Inbox Mode:**
+  - **Cloudflare account (free tier)** — deploys an isolated Worker + D1 database on your own account
+  - **Node.js `^22.19.0 || ^24.11.0 || >=26.0.0`** and `npm` / `npx` (required by Cloudflare's `cf` CLI)
+- **Optional — for agents that cannot watch `.mp4` natively (Codex, Claude Code, Cursor):**
+  - **`ffmpeg` and `ffprobe`** on `PATH` — required for `.jpg` keyframe extraction (`extract_keyframes=True`, off by default) and stream merging in `yt-dlp`
+  - **`faster-whisper`** (`uv sync --extra transcribe`) — optional Python extra for local `$0` speech-to-text (`transcribe_audio=True`, off by default; downloads a local model on first run)
 
 ---
 
-## 2. Generate Your Personal Phone File (Computer)
+## 1. Run the One-Line Installer (Computer)
 
-Run the setup wizard on your computer (or ask your AI agent to run it for you):
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/install.ps1 | iex
+```
 
+**macOS / Linux:**
 ```bash
-cd mcp-server
+curl -fsSL https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/install.sh | bash
+```
+
+The installer:
+1. Lets you pick **Turkish or English** first,
+2. Checks **Git**, **`uv`**, and **Node.js `22.19+` / `24.11+`**,
+3. Clones the repo into `~/.send-to-agent/repo`,
+4. Installs Python dependencies (with optional `$0` local Whisper for Codex / Claude Code / Cursor),
+5. Deploys your personal Cloudflare Worker + D1 and **auto-detects your deployed Worker URL** (with manual fallback if needed),
+6. Prints your **1-Tap Android PWA setup link** and the exact MCP config snippet for your chosen AI agent.
+
+To re-run the wizard later:
+```bash
+cd ~/.send-to-agent/repo/mcp-server
 uv run send-to-agent setup --deploy --lang en
 ```
 
-This deploys **your own** free Cloudflare Worker (`send-to-agent-inbox`), creates your `.env`, and generates:
-- `send-to-agent-android.json` *(contains your personal Worker URL + secret token + custom "Send to Agent" rocket icon + agent picker)*
+---
 
-> **Want separate 1-tap shortcuts per agent (zero popup)?**
-> Run: `uv run send-to-agent export-android --lang en --mode separate`
-> This creates dedicated shortcuts: **Send to Antigravity**, **Send to Codex**, **Send to Claude Code**, **Send to Cursor**.
+## 2. Android Setup — Option A: Built-in PWA (Recommended, Zero Extra Apps!)
 
-> **Privacy Warning:** Keep `send-to-agent-android.json` private — do not upload it to GitHub or share it with others.
+No Play Store download, no APK, no JSON file transfer required! Your personal Cloudflare Worker ships with a full **Progressive Web App (PWA) + Android Web Share Target**:
+
+1. Copy the personal setup link printed by the setup wizard:
+   `https://send-to-agent-inbox.<your-subdomain>.workers.dev/#token=<YOUR_TOKEN>`
+   *(The `#token=...` hash fragment is never sent to any server; the page saves it in your phone's local storage and immediately removes it from the address bar.)*
+2. Open that link in **Android Chrome**.
+3. Tap the green **"Install App"** button at the top (or Chrome menu **`⋮` → Add to Home screen / Install app**).
+4. Done! **"Ajanına Yolla"** now appears directly in your Android **Share** menu with its own icon!
+
+### How to Share from Instagram, YouTube, TikTok, X, or LinkedIn
+1. Tap **Share → More / Share to… → Ajanına Yolla**.
+2. Tap your target AI agent (**All Agents / Antigravity / Codex / Claude Code / Cursor**), add an optional note, and tap **Send**.
+3. *(Power-user tip)* Enable **"1-Tap Auto-Send"** on the dashboard if you want shared links to send automatically the instant you tap **Ajanına Yolla**!
+
+> **Privacy Warning:** Keep your `#token=...` link and `.env` private — never share or commit them publicly.
 
 ---
 
-## 3. Import onto Android (15 Seconds)
+## 3. Android Setup — Option B: HTTP Shortcuts (Alternative)
 
-1. Transfer `send-to-agent-android.json` to your Android phone (USB, Google Drive, Telegram Saved Messages, WhatsApp "Message Yourself", or Nearby Share).
-2. Open **HTTP Shortcuts** on your phone.
-3. Tap the top-left menu (**`☰`**) → **Import / Export** → **Import from File**.
-4. Select `send-to-agent-android.json`.
-5. Done! You will now see the **Send to Agent** shortcut with its rocket icon.
+If you prefer a native background toast without opening a share screen, use open-source **HTTP Shortcuts**:
+- **Google Play Store:** https://play.google.com/store/apps/details?id=ch.rmy.android.http_shortcuts
+- **F-Droid (Open Source):** https://f-droid.org/packages/ch.rmy.android.http_shortcuts/
 
-### How to Send Videos from Any App
-1. Open **Instagram, YouTube, TikTok, X, or LinkedIn**.
-2. Tap **Share → More / Share to… → HTTP Shortcuts → Send to Agent**.
-3. Pick the target AI agent (**All Agents / Antigravity / Codex / Claude Code / Cursor**).
-4. A toast confirmation appears: *"Sent to your AI agent!"*
+1. Transfer the exported `send-to-agent-android.json` file to your Android phone.
+2. Open **HTTP Shortcuts** → **`☰` Menu → Import / Export → Import from File** → pick `send-to-agent-android.json`.
+   *(Optional separate 1-tap shortcuts per agent: `uv run send-to-agent export-android --lang en --mode separate` from `~/.send-to-agent/repo/mcp-server`.)*
 
 ---
 
-## 4. iOS Shortcuts Setup (1 Minute)
+## 4. iOS (iPhone / iPad) — Manual Apple Shortcuts Setup
+
+iOS Safari does not support Android's `share_target` PWA API yet, so iOS uses Apple's built-in **Shortcuts** app (manual setup):
+- **App Store:** https://apps.apple.com/app/shortcuts/id915249334
 
 1. Open **Shortcuts** → tap **`+`** → name it **Send to Agent**.
 2. Tap `(i)` → enable **Show in Share Sheet** (accept **URLs** and **Text**).
 3. Add actions in order:
-   - *(Optional multi-agent picker)* **Choose from Menu** (`all`, `antigravity`, `codex`, `claude`, `cursor`) — or skip to default to `all`.
+   - *(Optional)* **Choose from Menu** (`all`, `antigravity`, `codex`, `claude`, `cursor`) — or skip to default to `all`.
    - **Get Contents of URL**:
      - **URL:** `https://send-to-agent-inbox.<your-subdomain>.workers.dev/inbox?source=ios&agent=all&intent=apply`
      - **Method:** `POST`
@@ -70,14 +98,13 @@ This deploys **your own** free Cloudflare Worker (`send-to-agent-inbox`), create
 
 ---
 
-## 5. Free Local Transcript & Keyframes (For Codex, Claude Code, Cursor)
+## 5. Optional Local Transcript & Keyframes (For Codex, Claude Code, Cursor)
 
-Agents like Antigravity can watch `.mp4` videos natively. For agents that only accept text + images (Codex, Claude Code, Cursor):
-
-1. Install the optional free local transcription extra:
+1. **Keyframes (`ffmpeg` + `ffprobe`):**
+   - Windows: `winget install Gyan.FFmpeg` • macOS: `brew install ffmpeg` • Linux: `sudo apt install ffmpeg`
+2. **Speech-to-text transcripts (`faster-whisper`):**
    ```bash
-   cd mcp-server
+   cd ~/.send-to-agent/repo/mcp-server
    uv sync --extra transcribe
    ```
-2. Make sure [ffmpeg](https://ffmpeg.org/download.html) is installed (Windows: `winget install Gyan.FFmpeg`, macOS: `brew install ffmpeg`, Linux: `sudo apt install ffmpeg`).
-3. Cost: **\$0**. Everything runs locally on your CPU with open-source `faster-whisper` and `ffmpeg`.
+   - Runs locally on CPU with `$0` API cost; downloads the configured Whisper model (`small` by default) on first run.

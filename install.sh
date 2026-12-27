@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-line installer for send-to-agent (macOS / Linux).
+# One-line bilingual installer for send-to-agent (macOS / Linux).
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/install.sh | bash
 
@@ -8,23 +8,65 @@ set -euo pipefail
 REPO_URL="https://github.com/ahmetsozerii/send-to-agent.git"
 INSTALL_BASE="${HOME}/.send-to-agent"
 REPO_DIR="${INSTALL_BASE}/repo"
+TTY_IN="/dev/tty"
 
-printf "\n==============================================\n"
-printf "  send-to-agent — One-Line Installer\n"
-printf "==============================================\n\n"
+printf "\n==================================================\n"
+printf "  send-to-agent — Quick Installer\n"
+printf "==================================================\n\n"
+
+LANG_CHOICE="1"
+if [ -r "${TTY_IN}" ]; then
+  printf "Dil secin / Choose language:\n"
+  printf "  1) Turkce\n"
+  printf "  2) English\n"
+  printf "Secim / Choice [1 or 2, default: 1]: "
+  read -r LANG_CHOICE < "${TTY_IN}" || true
+  LANG_CHOICE="${LANG_CHOICE:-1}"
+fi
+
+IS_TR="yes"
+LANG_CODE="tr"
+OUT_FILENAME="ajanina-yolla-android.json"
+if [ "${LANG_CHOICE}" = "2" ]; then
+  IS_TR="no"
+  LANG_CODE="en"
+  OUT_FILENAME="send-to-agent-android.json"
+fi
+
+msg() {
+  if [ "${IS_TR}" = "yes" ]; then
+    printf "%s" "$1"
+  else
+    printf "%s" "$2"
+  fi
+}
 
 require_cmd() {
   if ! command -v "$1" >/dev/null 2>&1; then
-    printf "[MISSING] '%s' is required. Install it first: %s\n" "$1" "$2" >&2
+    printf "[MISSING] '%s' is required. Install: %s\n" "$1" "$2" >&2
     exit 1
   fi
 }
 
+check_node_version() {
+  local raw major minor
+  raw="$(node -v 2>/dev/null | sed 's/^v//')"
+  major="${raw%%.*}"
+  minor="${raw#*.}"
+  minor="${minor%%.*}"
+  if [ -z "${major}" ] || [ -z "${minor}" ]; then
+    return 1
+  fi
+  if { [ "${major}" -eq 22 ] && [ "${minor}" -ge 19 ]; } || { [ "${major}" -eq 24 ] && [ "${minor}" -ge 11 ]; } || [ "${major}" -ge 26 ]; then
+    return 0
+  fi
+  return 1
+}
+
 require_cmd git "https://git-scm.com/downloads"
-require_cmd node "https://nodejs.org/ (Node.js 22+)"
 
 if ! command -v uv >/dev/null 2>&1; then
-  printf "[INFO] 'uv' not found. Installing uv...\n"
+  printf "%s\n" "$(msg "[BILGI] 'uv' bulunamadi, kuruluyor..." "[INFO] 'uv' not found. Installing uv...")"
   curl -LsSf https://astral.sh/uv/install.sh | sh
   export PATH="${HOME}/.local/bin:${PATH}"
   require_cmd uv "https://docs.astral.sh/uv/getting-started/installation/"
@@ -33,53 +75,46 @@ fi
 mkdir -p "${INSTALL_BASE}"
 
 if [ -d "${REPO_DIR}/.git" ]; then
-  printf "[1/5] Updating existing repository at %s...\n" "${REPO_DIR}"
+  printf "%s\n" "$(msg "[1/5] Mevcut repo guncelleniyor (${REPO_DIR})..." "[1/5] Updating existing repository at ${REPO_DIR}...")"
   git -C "${REPO_DIR}" pull --ff-only
 else
-  printf "[1/5] Cloning send-to-agent into %s...\n" "${REPO_DIR}"
+  printf "%s\n" "$(msg "[1/5] send-to-agent indiriliyor (${REPO_DIR})..." "[1/5] Cloning send-to-agent into ${REPO_DIR}...")"
   git clone --depth 1 "${REPO_URL}" "${REPO_DIR}"
 fi
 
-# Read user prompts from /dev/tty so `curl ... | bash` stays interactive
-TTY_IN="/dev/tty"
-AGENT_CHOICE="2"
-LANG_CHOICE="1"
-DEPLOY_NOW="Y"
-
+AGENT_PICK="5"
 if [ -r "${TTY_IN}" ]; then
-  printf "\nWhich AI agents do you use on this computer?\n"
-  printf "  1) Antigravity / Gemini only (native video — fast lightweight install)\n"
-  printf "  2) Codex / Claude Code / Cursor / All (includes \$0 local Whisper transcription)\n"
-  printf "Choose [1 or 2, default: 2]: "
-  read -r AGENT_CHOICE < "${TTY_IN}" || true
-  AGENT_CHOICE="${AGENT_CHOICE:-2}"
-
-  printf "\nShortcut language for your phone?\n"
-  printf "  1) Turkish ('Ajanina Yolla')\n"
-  printf "  2) English ('Send to Agent')\n"
-  printf "Choose [1 or 2, default: 1]: "
-  read -r LANG_CHOICE < "${TTY_IN}" || true
-  LANG_CHOICE="${LANG_CHOICE:-1}"
+  printf "\n%s\n" "$(msg "Hangi yapay zeka ajanini kullaniyorsun?" "Which AI coding agent do you use?")"
+  printf "  1) %s\n" "$(msg "Antigravity (videoyu dogrudan izler — hafif kurulum)" "Antigravity (native video — lightweight install)")"
+  printf "  2) %s\n" "$(msg "Codex (\$0 lokal Whisper ses transkripti ile)" "Codex (includes \$0 local Whisper transcription)")"
+  printf "  3) %s\n" "$(msg "Claude Code / Claude Desktop (\$0 lokal Whisper ile)" "Claude Code / Claude Desktop (includes \$0 local Whisper)")"
+  printf "  4) %s\n" "$(msg "Cursor (\$0 lokal Whisper ile)" "Cursor (includes \$0 local Whisper)")"
+  printf "  5) %s\n" "$(msg "Birden fazla / Hepsi (\$0 lokal Whisper ile)" "Multiple / All agents (includes \$0 local Whisper)")"
+  printf "%s: " "$(msg "Secim [1-5, varsayilan: 5]" "Choose [1-5, default: 5]")"
+  read -r AGENT_PICK < "${TTY_IN}" || true
+  AGENT_PICK="${AGENT_PICK:-5}"
 fi
 
-LANG_CODE="tr"
-OUT_FILENAME="ajanina-yolla-android.json"
-if [ "${LANG_CHOICE}" = "2" ]; then
-  LANG_CODE="en"
-  OUT_FILENAME="send-to-agent-android.json"
-fi
+TARGET_CLIENT="all"
+case "${AGENT_PICK}" in
+  1) TARGET_CLIENT="antigravity" ;;
+  2) TARGET_CLIENT="codex" ;;
+  3) TARGET_CLIENT="claude" ;;
+  4) TARGET_CLIENT="cursor" ;;
+  *) TARGET_CLIENT="all" ;;
+esac
 
-printf "\n[2/5] Installing Python MCP server dependencies...\n"
+printf "\n%s\n" "$(msg "[2/5] Python MCP sunucu bagimliliklari kuruluyor..." "[2/5] Installing Python MCP server dependencies...")"
 (
   cd "${REPO_DIR}/mcp-server"
-  if [ "${AGENT_CHOICE}" = "1" ]; then
+  if [ "${AGENT_PICK}" = "1" ]; then
     uv sync
   else
     uv sync --extra transcribe
   fi
 )
 
-printf "\n[3/5] Installing universal SKILL.md for detected local AI agents...\n"
+printf "\n%s\n" "$(msg "[3/5] Algilanan AI ajanlarina SKILL.md kopyalaniyor..." "[3/5] Installing universal SKILL.md for detected local AI agents...")"
 SKILL_SRC="${REPO_DIR}/skills/send-to-agent/SKILL.md"
 for pair in \
   "${HOME}/.gemini/config:${HOME}/.gemini/config/skills/send-to-agent/SKILL.md:Antigravity" \
@@ -89,19 +124,14 @@ for pair in \
   if [ -d "${root_dir}" ]; then
     mkdir -p "$(dirname "${dest_file}")"
     cp "${SKILL_SRC}" "${dest_file}"
-    printf "  + Installed skill for %s: %s\n" "${label}" "${dest_file}"
+    printf "  + %s: %s\n" "${label}" "${dest_file}"
   fi
 done
 
-printf "\n[4/5] Preparing your personal Cloudflare Worker (free tier, isolated)...\n"
+printf "\n%s\n" "$(msg "[4/5] Telefondan 7/24 video yollamak icin kisisel Cloudflare Worker (ucretsiz, izole)..." "[4/5] Personal Cloudflare Worker for 24/7 phone sharing (free tier, isolated)...")"
 SHOULD_DEPLOY="yes"
-(
-  cd "${REPO_DIR}/worker"
-  npm install --no-audit --no-fund
-)
-
 if [ -r "${TTY_IN}" ]; then
-  printf "Deploy your personal Cloudflare Worker inbox now? [Y/n]: "
+  printf "%s: " "$(msg "Kendi Cloudflare hesabina simdi deploy edilsin mi? (Sadece link yapistiracaksan 'n' yaz) [E/n]" "Deploy your personal Cloudflare Worker inbox now? ('n' for pasted-link mode only) [Y/n]")"
   read -r DEPLOY_NOW < "${TTY_IN}" || true
   case "${DEPLOY_NOW:-Y}" in
     [Nn]*) SHOULD_DEPLOY="no" ;;
@@ -110,10 +140,16 @@ if [ -r "${TTY_IN}" ]; then
 fi
 
 if [ "${SHOULD_DEPLOY}" = "yes" ]; then
+  require_cmd node "https://nodejs.org/ (Node.js 22.19+ or 24.11+)"
+  if ! check_node_version; then
+    printf "%s\n" "$(msg "[HATA] Node.js surumun Cloudflare cf CLI icin eski. Node 22.19+ veya 24.11+ gerekir." "[ERROR] Node.js version is too old for Cloudflare cf CLI. Requires Node 22.19+ or 24.11+.")" >&2
+    exit 1
+  fi
   (
     cd "${REPO_DIR}/worker"
+    npm install --no-audit --no-fund
     if ! npx cf auth whoami 2>/dev/null | grep -q '"authenticated": true'; then
-      printf "Opening Cloudflare sign-in in your browser...\n"
+      printf "%s\n" "$(msg "Tarayicinda Cloudflare giris sayfasi aciliyor..." "Opening Cloudflare sign-in in your browser...")"
       npx cf auth login
     fi
   )
@@ -124,23 +160,30 @@ if [ -d "${HOME}/Desktop" ]; then
   ANDROID_OUT="${HOME}/Desktop/${OUT_FILENAME}"
 fi
 
-printf "\n[5/5] Running setup wizard & exporting Android HTTP Shortcuts JSON...\n"
+printf "\n%s\n" "$(msg "[5/5] Kurulum sihirbazi calistiriliyor..." "[5/5] Running setup wizard...")"
 (
   cd "${REPO_DIR}/mcp-server"
+  EXTRA_AGENT_ARGS=()
+  if [ "${TARGET_CLIENT}" != "all" ]; then
+    EXTRA_AGENT_ARGS=(--agent "${TARGET_CLIENT}")
+  fi
   if [ -r "${TTY_IN}" ]; then
     if [ "${SHOULD_DEPLOY}" = "yes" ]; then
-      uv run send-to-agent setup --deploy --lang "${LANG_CODE}" --android-out "${ANDROID_OUT}" < "${TTY_IN}"
+      uv run send-to-agent setup --deploy --lang "${LANG_CODE}" --target-client "${TARGET_CLIENT}" "${EXTRA_AGENT_ARGS[@]}" --android-out "${ANDROID_OUT}" < "${TTY_IN}"
     else
-      uv run send-to-agent setup --lang "${LANG_CODE}" --android-out "${ANDROID_OUT}" < "${TTY_IN}"
+      uv run send-to-agent setup --lang "${LANG_CODE}" --target-client "${TARGET_CLIENT}" "${EXTRA_AGENT_ARGS[@]}" --android-out "${ANDROID_OUT}" < "${TTY_IN}"
     fi
   else
-    uv run send-to-agent setup --non-interactive --lang "${LANG_CODE}" --android-out "${ANDROID_OUT}"
+    uv run send-to-agent setup --non-interactive --lang "${LANG_CODE}" --target-client "${TARGET_CLIENT}" "${EXTRA_AGENT_ARGS[@]}" --android-out "${ANDROID_OUT}"
   fi
 )
 
-printf "\n==============================================\n"
-printf "  Installation complete!\n"
-printf "==============================================\n"
-printf "Repo location : %s\n" "${REPO_DIR}"
-printf "Phone import  : %s\n" "${ANDROID_OUT}"
-printf "Visual guide  : https://github.com/ahmetsozerii/send-to-agent/blob/main/docs/setup-guide.md\n\n"
+printf "\n==================================================\n"
+printf "  %s\n" "$(msg "Kurulum tamamlandi!" "Installation complete!")"
+printf "==================================================\n"
+printf "Repo   : %s\n" "${REPO_DIR}"
+if [ "${IS_TR}" = "yes" ]; then
+  printf "Rehber : https://github.com/ahmetsozerii/send-to-agent/blob/main/docs/setup-guide.tr.md\n\n"
+else
+  printf "Guide  : https://github.com/ahmetsozerii/send-to-agent/blob/main/docs/setup-guide.md\n\n"
+fi
