@@ -446,10 +446,232 @@ def cmd_export_android(args: argparse.Namespace) -> int:
     return 0
 
 
+def collect_uninstall_targets(
+    home_dir: Path,
+    data_dir: Path,
+    *,
+    keep_data: bool = False,
+) -> list[Path]:
+    """Return existing local skill and install paths belonging exclusively to send-to-agent."""
+    home_resolved = home_dir.expanduser().resolve()
+    data_resolved = data_dir.expanduser().resolve()
+
+    candidates: list[Path] = [
+        home_resolved / ".gemini" / "config" / "skills" / "send-to-agent",
+        home_resolved / ".codex" / "skills" / "send-to-agent",
+        home_resolved / ".claude" / "skills" / "send-to-agent",
+        home_resolved / ".agents" / "skills" / "send-to-agent",
+    ]
+
+    # Guardrail: never remove the user's home directory or filesystem root.
+    safe_data_dir = (
+        data_resolved != home_resolved
+        and len(data_resolved.parts) > 1
+        and data_resolved.name.lower() in {".send-to-agent", "send-to-agent"}
+        or (
+            data_resolved != home_resolved
+            and len(data_resolved.parts) > 1
+            and "send-to-agent" in data_resolved.name.lower()
+        )
+    )
+    if safe_data_dir and data_resolved.exists():
+        if keep_data:
+            for sub in (
+                data_resolved / "repo",
+                data_resolved / ".env",
+                data_resolved / "ajanina-yolla-android.json",
+                data_resolved / "send-to-agent-android.json",
+            ):
+                candidates.append(sub)
+        else:
+            candidates.append(data_resolved)
+
+    targets: list[Path] = []
+    seen: set[Path] = set()
+    for path in candidates:
+        if path.exists() and path not in seen:
+            seen.add(path)
+            targets.append(path)
+    return targets
+
+
+def run_uninstall(
+    *,
+    home_dir: Path | None = None,
+    data_dir: Path | None = None,
+    keep_data: bool = False,
+    dry_run: bool = False,
+) -> dict[str, list[str]]:
+    """Remove local send-to-agent skill and installation files (or preview with dry_run=True)."""
+    resolved_home = (home_dir or Path.home()).expanduser().resolve()
+    resolved_data = (data_dir or (resolved_home / ".send-to-agent")).expanduser().resolve()
+    targets = collect_uninstall_targets(resolved_home, resolved_data, keep_data=keep_data)
+
+    removed: list[str] = []
+    failed: list[str] = []
+    for target in targets:
+        if dry_run:
+            removed.append(str(target))
+            continue
+        try:
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target)
+            else:
+                target.unlink()
+            removed.append(str(target))
+        except Exception as exc:
+            failed.append(f"{target}: {exc}")
+
+    return {"targets": [str(t) for t in targets], "removed": removed, "failed": failed}
+
+
+def _delete_isolated_cloudflare_resources(worker_dir: Path, is_tr: bool) -> None:
+    """Delete ONLY the isolated send-to-agent-inbox Worker and send-to-agent-db D1 database."""
+    if not (worker_dir / "package.json").exists():
+        print(
+            "[UYARI] worker/ klasörü bulunamadı; Cloudflare kaynaklarını Cloudflare panelinden "
+            "(yalnızca 'send-to-agent-inbox' Worker ve 'send-to-agent-db' D1) silebilirsin."
+            if is_tr
+            else "[WARN] worker/ directory not found; delete only 'send-to-agent-inbox' Worker "
+            "and 'send-to-agent-db' D1 in your Cloudflare Dashboard."
+        )
+        return
+
+    print(
+        "\nCloudflare'dan yalnızca izole 'send-to-agent-inbox' Worker ve 'send-to-agent-db' D1 siliniyor..."
+        if is_tr
+        else "\nDeleting ONLY isolated 'send-to-agent-inbox' Worker and 'send-to-agent-db' D1..."
+    )
+    res_worker = subprocess.run(
+        ["npx", "cf", "workers", "delete", "send-to-agent-inbox"],
+        cwd=str(worker_dir),
+        check=False,
+    )
+    if res_worker.returncode != 0:
+        print(
+            "  (Not: 'send-to-agent-inbox' Worker zaten silinmiş veya oturum açık değil olabilir.)"
+            if is_tr
+            else "  (Note: 'send-to-agent-inbox' Worker may already be deleted or not authenticated.)"
+        )
+
+    res_d1 = subprocess.run(
+        ["npx", "cf", "d1", "delete", "send-to-agent-db"],
+        cwd=str(worker_dir),
+        check=False,
+    )
+    if res_d1.returncode != 0:
+        print(
+            "  (Not: 'send-to-agent-db' D1 veritabanını gerekirse Cloudflare Dashboard -> D1 ekranından silebilirsin.)"
+            if is_tr
+            else "  (Note: If needed, delete 'send-to-agent-db' from Cloudflare Dashboard -> D1.)"
+        )
+
+
+def cmd_uninstall(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    is_tr = args.lang.startswith("tr")
+    home_dir = Path.home()
+    data_dir = settings.data_dir
+
+    targets = collect_uninstall_targets(home_dir, data_dir, keep_data=args.keep_data)
+    print("\n" + "=" * 66)
+    print(
+        "  send-to-agent — Kaldırma Aracı (Uninstall)"
+        if is_tr
+        else "  send-to-agent — Uninstaller"
+    )
+    print("=" * 66)
+
+    if not targets:
+        print(
+            "\nSilinecek lokal send-to-agent skill veya kurulum dosyası bulunamadı."
+            if is_tr
+            else "\nNo local send-to-agent skill or installation files were found."
+        )
+    else:
+        print(
+            "\nAşağıdaki lokal send-to-agent dosya/klasörleri kaldırılacak:"
+            if is_tr
+            else "\nThe following local send-to-agent files/directories will be removed:"
+        )
+        for t in targets:
+            print(f"  - {t}")
+        if args.keep_data:
+            print(
+                "\n(--keep-data aktif: SQLite bilgi bankası ve indirilen videolar korunacak.)"
+                if is_tr
+                else "\n(--keep-data active: SQLite knowledge DB and downloaded videos will be preserved.)"
+            )
+
+    if args.dry_run:
+        print(
+            "\n[DRY-RUN] Hiçbir dosya silinmedi."
+            if is_tr
+            else "\n[DRY-RUN] No files were deleted."
+        )
+        return 0
+
+    if not args.yes and targets:
+        prompt_msg = (
+            "\nDevam edip yukarıdaki dosyaları silmek istiyor musun? [e/H]: "
+            if is_tr
+            else "\nProceed with removing the files above? [y/N]: "
+        )
+        answer = input(prompt_msg).strip().lower()
+        if answer not in {"y", "yes", "e", "evet"}:
+            print("İptal edildi." if is_tr else "Cancelled.")
+            return 0
+
+    # Handle optional isolated Cloudflare deletion BEFORE deleting ~/.send-to-agent/repo/worker
+    should_delete_cf = bool(args.delete_cloudflare)
+    if not should_delete_cf and not args.yes:
+        cf_prompt = (
+            "\nOpsiyonel: Kendi Cloudflare hesabındaki 'send-to-agent-inbox' Worker ve "
+            "'send-to-agent-db' D1 de silinsin mi? (Diğer sitelerine dokunmaz) [e/H]: "
+            if is_tr
+            else "\nOptional: Also delete 'send-to-agent-inbox' Worker and 'send-to-agent-db' D1 "
+            "from your Cloudflare account? (Never touches other sites) [y/N]: "
+        )
+        cf_ans = input(cf_prompt).strip().lower()
+        should_delete_cf = cf_ans in {"y", "yes", "e", "evet"}
+
+    if should_delete_cf:
+        _delete_isolated_cloudflare_resources(_repo_root() / "worker", is_tr)
+
+    result = run_uninstall(
+        home_dir=home_dir,
+        data_dir=data_dir,
+        keep_data=args.keep_data,
+        dry_run=False,
+    )
+    if result["removed"]:
+        print("\nKaldırıldı:" if is_tr else "\nRemoved:")
+        for item in result["removed"]:
+            print(f"  ✓ {item}")
+    if result["failed"]:
+        print("\nKaldırılamayanlar:" if is_tr else "\nFailed to remove:", file=sys.stderr)
+        for err in result["failed"]:
+            print(f"  ! {err}", file=sys.stderr)
+
+    print("\n" + "-" * 66)
+    if is_tr:
+        print("Son manuel temizlik adımları (isteğe bağlı):")
+        print("  1. Ajanının MCP ayar dosyasındaki \"send-to-agent\" bloğunu sil.")
+        print("  2. Telefonuna 'Ajanına Yolla' PWA'yı yüklediysen normal uygulama gibi kaldır.")
+        print("  3. Proje içine ürettiğin skill varsa .agents/skills/<isim> veya .cursor/rules/<isim>.mdc dosyasını silebilirsin.")
+    else:
+        print("Final manual cleanup steps (optional):")
+        print("  1. Remove the \"send-to-agent\" entry from your AI agent's MCP config file.")
+        print("  2. If you installed the 'Ajanına Yolla' / 'Send to Agent' PWA on your phone, uninstall it like any app.")
+        print("  3. Remove any project skills you generated under .agents/skills/<name> or .cursor/rules/<name>.mdc.")
+    print("-" * 66 + "\n")
+    return 1 if result["failed"] else 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="send-to-agent",
-        description="Setup wizard, background sync, QR onboarding, and phone shortcut exporter for send-to-agent MCP.",
+        description="Setup wizard, background sync, QR onboarding, phone shortcut exporter, and uninstaller for send-to-agent MCP.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -508,6 +730,21 @@ def main() -> None:
     p_exp.add_argument("--mode", default="picker", choices=["picker", "separate"], help="Shortcut layout mode")
     p_exp.add_argument("--agents", default="", help="Comma-separated agent slugs")
     p_exp.set_defaults(func=cmd_export_android)
+
+    p_un = sub.add_parser(
+        "uninstall",
+        help="Cleanly remove local send-to-agent skill files, repo, and optionally isolated Cloudflare resources",
+    )
+    p_un.add_argument("--keep-data", action="store_true", help="Preserve SQLite knowledge DB and downloaded videos")
+    p_un.add_argument("--dry-run", action="store_true", help="Preview files to be removed without deleting anything")
+    p_un.add_argument(
+        "--delete-cloudflare",
+        action="store_true",
+        help="Also delete ONLY isolated send-to-agent-inbox Worker and send-to-agent-db D1",
+    )
+    p_un.add_argument("--yes", "-y", action="store_true", help="Skip confirmation prompts")
+    p_un.add_argument("--lang", default="tr", choices=["tr", "en"], help="Output language")
+    p_un.set_defaults(func=cmd_uninstall)
 
     args = parser.parse_args()
     raise SystemExit(args.func(args))

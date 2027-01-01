@@ -102,6 +102,7 @@ uv run send-to-agent setup --deploy --lang en
 uv run send-to-agent qr                  # Reprint mobile PWA pairing QR code in terminal
 uv run send-to-agent sync --watch        # Background pre-fetcher for unread phone shares
 uv run send-to-agent export-android      # Export Android HTTP Shortcuts .json file
+uv run send-to-agent uninstall           # Cleanly remove skills & local files (add --keep-data to keep DB/videos)
 ```
 
 ---
@@ -161,6 +162,29 @@ When you share a link on your phone and pick **Claude Code**, only Claude sees i
 | `export_knowledge_markdown` | Exports your saved archive to an Obsidian/Notion-compatible Markdown digest |
 | `export_android_shortcut` | Exports a personalized Android HTTP Shortcuts `.json` file |
 | `mark_inbox_status` / `delete_inbox_item` | Updates status or permanently deletes an item in the cloud inbox |
+
+---
+
+## Uninstall
+
+Remove all installed `send-to-agent` skills and local files anytime in 1 command (pass `--keep-data` / `-KeepData` to preserve your SQLite knowledge base and videos, or `--dry-run` / `-DryRun` to preview first):
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/uninstall.ps1 | iex
+```
+
+**macOS / Linux:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/uninstall.sh | bash
+```
+
+**Or via local CLI:**
+```bash
+uv run --directory ~/.send-to-agent/repo/mcp-server send-to-agent uninstall
+```
+
+> If you also deployed the optional Cloudflare phone inbox, the uninstaller asks (`[y/N]`) whether to remove **only** `send-to-agent-inbox` and `send-to-agent-db` — it never touches any other Cloudflare Worker or site. Remove the `"send-to-agent"` entry from your agent's MCP config and uninstall the phone PWA like any normal app.
 
 ---
 

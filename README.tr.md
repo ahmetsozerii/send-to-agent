@@ -101,6 +101,7 @@ uv run send-to-agent setup --deploy --lang tr
 uv run send-to-agent qr                  # Telefon PWA eşleştirme QR kodunu tekrar göster
 uv run send-to-agent sync --watch        # Okunmamış paylaşımları arka planda ön-indir
 uv run send-to-agent export-android      # Android HTTP Shortcuts .json dosyasını dışa aktar
+uv run send-to-agent uninstall           # Skill ve lokal dosyaları güvenle kaldır (--keep-data ile veriyi koru)
 ```
 
 ---
@@ -126,6 +127,29 @@ Aynı bilgisayarda hem Antigravity hem Codex hem Claude Code kullanıyorsan her 
 - **Cursor:** `"SEND_TO_AGENT_DEFAULT_AGENT": "cursor"`
 
 Telefonda **"Ajanına Yolla"** dediğinde açılan listeden hangisini seçersen video sadece o ajanın kanalına düşer; **"Tüm Ajanlar (Genel)"** seçersen hepsinde görünür.
+
+---
+
+## Kaldırma (Uninstall)
+
+İstediğin zaman `send-to-agent` skill dosyalarını ve lokal kurulumu tek komutla temizleyebilirsin (`--keep-data` / `-KeepData` ile SQLite bilgi bankası ve videolarını koruyabilir, `--dry-run` / `-DryRun` ile silinecekleri önceden görebilirsin):
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/uninstall.ps1 | iex
+```
+
+**macOS / Linux:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/uninstall.sh | bash
+```
+
+**Veya lokal CLI ile:**
+```bash
+uv run --directory ~/.send-to-agent/repo/mcp-server send-to-agent uninstall
+```
+
+> Opsiyonel Cloudflare gelen kutusunu kurduysan kaldırma aracı açık onayınla (`[e/H]`) **yalnızca** `send-to-agent-inbox` Worker'ını ve `send-to-agent-db` D1 veritabanını siler; hesabındaki diğer sitelere asla dokunmaz. Son olarak ajanının MCP ayarındaki `"send-to-agent"` bloğunu silebilir ve telefondaki **Ajanına Yolla** PWA uygulamasını normal uygulama gibi kaldırabilirsin.
 
 ---
 

@@ -636,3 +636,45 @@ def test_extract_worker_url_from_cf_deploy_output() -> None:
         == "https://send-to-agent-inbox.demo-user.workers.dev"
     )
     assert extract_worker_url_from_output("no url here") == ""
+
+
+def test_uninstall_targets_and_keep_data_guardrails(tmp_path: Path) -> None:
+    from send_to_agent.setup_wizard import collect_uninstall_targets, run_uninstall
+
+    fake_home = tmp_path / "home"
+    data_dir = fake_home / ".send-to-agent"
+    skill_dir = fake_home / ".gemini" / "config" / "skills" / "send-to-agent"
+    codex_skill = fake_home / ".codex" / "skills" / "send-to-agent"
+    repo_dir = data_dir / "repo"
+
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text("demo", encoding="utf-8")
+    codex_skill.mkdir(parents=True)
+    (codex_skill / "SKILL.md").write_text("demo", encoding="utf-8")
+    repo_dir.mkdir(parents=True)
+    (repo_dir / "README.md").write_text("repo", encoding="utf-8")
+    (data_dir / ".env").write_text("SEND_TO_AGENT_DEFAULT_AGENT=all\n", encoding="utf-8")
+    (data_dir / "knowledge.db").write_text("sqlite-data", encoding="utf-8")
+
+    # Guardrail: passing fake_home as data_dir must never include fake_home itself
+    guarded = collect_uninstall_targets(fake_home, fake_home, keep_data=False)
+    assert fake_home not in guarded
+
+    # Dry run must not delete anything
+    dry = run_uninstall(home_dir=fake_home, data_dir=data_dir, keep_data=False, dry_run=True)
+    assert len(dry["targets"]) == 3
+    assert skill_dir.exists() and data_dir.exists()
+
+    # keep_data=True removes skill folders, repo, and .env while preserving knowledge.db
+    partial = run_uninstall(home_dir=fake_home, data_dir=data_dir, keep_data=True, dry_run=False)
+    assert not partial["failed"]
+    assert not skill_dir.exists()
+    assert not codex_skill.exists()
+    assert not repo_dir.exists()
+    assert not (data_dir / ".env").exists()
+    assert (data_dir / "knowledge.db").exists()
+
+    # Full uninstall removes remaining data_dir cleanly
+    full = run_uninstall(home_dir=fake_home, data_dir=data_dir, keep_data=False, dry_run=False)
+    assert not full["failed"]
+    assert not data_dir.exists()

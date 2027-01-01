@@ -110,3 +110,11 @@ Whenever the user asks to see all their shared videos, GitHub repos, or articles
 1. Call `get_video_overview(include_cloud=True, limit=50, output_format="markdown")` (or `"json"` if filtering by `starred_only`, `collection`, or `platform`).
 2. Present a clean, scannable digest grouping each item with its **platform** (Instagram, YouTube, TikTok, X, LinkedIn, Threads, Reddit, GitHub, Article), **status**, **short summary**, **key bullet highlights**, **mined repos/packages/commands**, and **project applicability**.
 3. Offer optional follow-ups: starring (`toggle_saved_star`), grouping into a collection (`set_saved_collection`), exporting Markdown (`export_knowledge_markdown`), checking disk usage (`get_knowledge_stats`), freeing old `.mp4` files while keeping notes (`cleanup_media_files(dry_run=True)`), or running `send-to-agent sync --watch` locally in their terminal for background prefetching.
+
+---
+
+## Uninstall
+
+Whenever the user explicitly asks to remove `send-to-agent`:
+- Have them run `uv run send-to-agent uninstall --dry-run` first to preview targets, then `uv run send-to-agent uninstall` (supports `--keep-data`, and opt-in `--delete-cloudflare` which deletes **only** `send-to-agent-inbox` and `send-to-agent-db`) or run `uninstall.sh` / `uninstall.ps1` locally.
+- Remind the user to remove the `"send-to-agent"` block from their AI agent's MCP configuration file and uninstall the phone PWA if installed.
