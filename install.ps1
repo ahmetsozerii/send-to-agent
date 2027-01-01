@@ -1,10 +1,14 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
     One-line bilingual installer for send-to-agent (Windows PowerShell).
     Usage:
       irm https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/install.ps1 | iex
 #>
+
+param(
+    [switch]$DeployCloudflare
+)
 
 $ErrorActionPreference = "Stop"
 
@@ -119,10 +123,14 @@ foreach ($t in $SkillTargets) {
 }
 
 Write-Host ""
-Write-Host (Msg "[4/5] Telefondan 7/24 video yollamak icin kisisel Cloudflare Worker (ucretsiz, mevcut sitelerine dokunmaz)..." "[4/5] Personal Cloudflare Worker for 24/7 phone sharing (free tier, isolated from existing sites)...") -ForegroundColor Green
-$deployPrompt = Msg "Kendi Cloudflare hesabina simdi deploy edilsin mi? (Sadece sohbete link yapistiracaksan 'n' yaz) [E/n]" "Deploy your personal Cloudflare Worker inbox now? (Choose 'n' for pasted-link mode only) [Y/n]"
-$deployNow = Read-Host $deployPrompt
-$shouldDeploy = ([string]::IsNullOrWhiteSpace($deployNow) -or $deployNow -match '^[YyEe]')
+Write-Host (Msg "[4/5] Telefondan 7/24 video yollamak icin istege bagli kisisel Cloudflare Worker (ucretsiz, mevcut sitelerine dokunmaz)..." "[4/5] Optional personal Cloudflare Worker for 24/7 phone sharing (free tier, isolated from existing sites)...") -ForegroundColor Green
+if ($DeployCloudflare) {
+    $shouldDeploy = $true
+} else {
+    $deployPrompt = Msg "Kendi Cloudflare hesabina simdi deploy edilsin mi? (Sadece sohbete link yapistiracaksan Enter'a bas) [e/H]" "Deploy your personal Cloudflare Worker inbox now? (Press Enter for local pasted-link mode) [y/N]"
+    $deployNow = Read-Host $deployPrompt
+    $shouldDeploy = (-not [string]::IsNullOrWhiteSpace($deployNow) -and $deployNow -match '^[YyEe]')
+}
 
 if ($shouldDeploy) {
     Require-Command -Name "node" -InstallHint "winget install OpenJS.NodeJS.LTS"
@@ -133,7 +141,7 @@ if ($shouldDeploy) {
     }
     Push-Location (Join-Path $RepoDir "worker")
     try {
-        npm install --no-audit --no-fund
+        npm ci --no-audit --no-fund
         $whoami = npx cf auth whoami 2>&1 | Out-String
         if ($whoami -match '"authenticated":\s*false' -or $LASTEXITCODE -ne 0) {
             Write-Host (Msg "Tarayicinda Cloudflare giris sayfasi aciliyor..." "Opening Cloudflare sign-in in your browser...") -ForegroundColor Yellow

@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Telefonda gördüğün yapay zeka ve yazılım taktiklerini tek dokunuşla AI ajanlarına öğret.</strong><br/>
-  <strong>Instagram Reels, YouTube Shorts, TikTok, X veya LinkedIn</strong> videolarını kendi ücretsiz Cloudflare gelen kutuna yolla; <strong>Antigravity, Codex, Claude Code veya Cursor</strong> videoyu inceleyip projen için uygulanabilir plana dönüştürsün.
+  <strong>Instagram Reels, YouTube Shorts/Canlı, TikTok, X, LinkedIn, Threads, Reddit videolarını, GitHub repolarını veya web makalelerini</strong> kendi ücretsiz Cloudflare gelen kutuna yolla; <strong>Antigravity, Codex, Claude Code veya Cursor</strong> bunları inceleyip aktif projenle proaktif eşleştirsin ve tek tıkla tekrar kullanılabilir skill'e dönüştürsün.
 </p>
 
 <p align="center">
@@ -30,32 +30,34 @@
 
 ## Neden `send-to-agent`?
 
-Bir proje üzerinde çalışırken telefonunda Instagram, YouTube Shorts, TikTok veya X'te harika bir AI taktiği, yeni bir kütüphane ya da kodlama tekniği gördün. Bunu kaydedip unutmak veya ajanına dakikalarca anlatmak yerine:
+Bir proje üzerinde çalışırken telefonunda Instagram, YouTube Shorts, TikTok, X, Reddit veya GitHub'da harika bir AI taktiği, yeni bir skill ya da kütüphane gördün. Bunu kaydedip unutmak veya ajanına tekrar tekrar anlatmak yerine:
 
-1. Telefonda **Paylaş → Ajanına Yolla** de (istersen hedef ajanı seç: **Tüm Ajanlar, Antigravity, Codex, Claude Code, Cursor**).
-2. Bilgisayarında ajanına şunu yaz:
-   > *"$send-to-agent bu skill'i kullanarak son attığım videoyu incele ve videoda anlatılan işlemi kendi projemiz için nasıl kullanabileceğimizi araştır."*
-3. Ajan videoyu indirir, izler (veya video açamayan ajanlar için **\$0 ücretsiz lokal Whisper ses transkripti + `ffmpeg` ekran görüntüleri** çıkarır), projenin dosyalarını inceler ve sana doğrudan uygulanabilir bir plan sunar.
+1. Telefonda **Paylaş → Ajanına Yolla** de (istersen hedef ajanı, tek dokunuşluk hazır not çipini veya koleksiyonunu seç).
+2. Ajanından **tüm videolarını ve önemli özetlerini tek ekranda** isteyebilir veya **projeyi geliştirirken ajanının videoları otomatik tarayıp sana proaktif sormasını** sağlayabilirsin:
+   > *"Gönderdiğiniz videoda tam projemize uygun bir skill buldum (`cloudflare`, `mcp`). Bunu kurup projede kullanmamı ister misin?"*
+3. Onay verdiğinde ajan videodaki tekniği doğrudan `.agents/skills/<slug>/SKILL.md` (veya `.claude/skills/` / `.cursor/rules/`) dosyasına dönüştürür; aynı zamanda videodaki GitHub repolarını, paketleri ve CLI komutlarını otomatik ayıklayıp aranabilir SQLite FTS5 bilgi bankasına kaydeder.
 
 ---
 
 ## Özellikler ve \$0 Ücret Garantisi
 
-- **Çoklu Platform:** Instagram Reels/Post, YouTube Shorts/Video, TikTok, X (Twitter) ve LinkedIn.
+- **9 Farklı İçerik Kaynağı:** Instagram Reels/Post/Share, YouTube Shorts/Video/Canlı, TikTok, X (`x.com` / `fxtwitter` / `vxtwitter`), LinkedIn (`lnkd.in`), Threads, Reddit, **GitHub Repoları** (GitHub API ile otomatik repo + README okuma) ve **Web Makaleleri / Blog Yazıları**.
+- **Altyazı-Öncelikli Hız ve Lokal Önbellek (\$0):** Platform altyazılarını (VTT/SRT) Whisper'a gerek kalmadan ~1 saniyede \$0'a çeker; indirilmiş `.mp4` dosyalarını diskten tekrar kullanır, `720p` tavanıyla hızlı indirir ve `ffmpeg` + `faster-whisper` işlemlerini paralel çalıştırır.
+- **Tek Ekranda Tüm Videolar & Proaktif Proje Eşleştirme:**
+  - **`get_video_overview` + Dashboard "Tüm Özetler" Paneli:** Atılan tüm videoları, durumlarını, yıldızlı favorileri, koleksiyonları ve kritik maddeleri tek bakışta gör.
+  - **`check_project_matches`:** Aktif projenin teknoloji yığınını (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, skill'ler) analiz eder ve paylaştığın videolardan uygun olanları ekstra mesaj yazmana gerek kalmadan önerir.
+  - **`generate_skill_from_video`:** İncelenmiş bir video veya makaleyi tek çağrıda projeye özel `SKILL.md` veya Cursor `.mdc` kuralına dönüştürür.
 - **Herkese Bireysel & Tamamen Ücretsiz (\$0/ay):** Her kullanıcı kendi ücretsiz Cloudflare hesabına kurar (günde 100.000 istek + D1 günde 5M okuma; ekstra ücret çıkmaması için `traces: false` ayarlıdır). Merkezi sunucu yoktur, verin %100 sende kalır.
-- **Video Okuyamayan Ajanlarla da Tam Uyumlu (\$0 Lokal Mod):**
-  - **Antigravity / Gemini:** İndirilen `.mp4` videosunu doğrudan izleyip dinler.
-  - **Codex, Claude Code, Cursor, Windsurf:** Bilgisayarında tamamen ücretsiz ve offline çalışan **`faster-whisper`** (sesi metne döker) + **`ffmpeg`** (videodan kilit ekran görüntüleri çıkarır) ile videoyu eksiksiz anlar — sıfır ekstra API ücreti!
-- **Tek Bilgisayarda Çoklu Ajan Desteği:** Tek telefon ve tek Cloudflare Worker üzerinden **Antigravity**, **Codex**, **Claude Code** ve **Cursor**'a ayrı ayrı video yollayabilirsin.
-- **Ekstra Uygulamasız Android Kurulumu (Dahili PWA Share Target!):** Kişisel Worker linkini Android Chrome'da aç → **"Install App / Uygulamayı Yükle"** de → **"Ajanına Yolla"** kendi logosuyla doğrudan Instagram, YouTube, TikTok, X ve LinkedIn'in **Paylaş** menüsünde görünür (**Play Store yok, APK yok, JSON aktarma yok!**) *(Alternatif olarak Android HTTP Shortcuts `.json` ve iOS manuel Kestirme rehberleri de dahildir.)*
-- **Dahili Web Arayüzü & Tek Dokunuş Otomatik Gönder:** Kendi Worker adresini tarayıcıda açıp gelen kutunu görebilir, 1-Tap Auto-Send modunu açabilir veya bilgisayardan link ekleyebilirsin.
+- **Ekstra Uygulamasız Android Kurulumu + Terminal QR Kodu:** Kişisel Worker linkini Android Chrome'da aç (veya `send-to-agent qr` komutunun ekrana bastığı QR kodu telefon kamerasıyla okut) → **"Uygulamayı Yükle"** de → **"Ajanına Yolla"** doğrudan Paylaş menüsünde hazır not çipleri, koleksiyon ve favori desteğiyle görünür.
+- **Güçlendirilmiş Web Arayüzü:** İstek başına CSP nonce koruması, sıfır `innerHTML`, canlı istatistikler (`/inbox/stats`), arama (`?q=`), favoriler (`★`), koleksiyonlar, otomatik ayıklanan repo/paket rozetleri ve tek tıkla özet kopyalama.
+- **Arka Plan Ön-İndirme CLI (`send-to-agent sync`):** Telefondan gelen okunmamış videoları (`--watch` ile sürekli) arka planda indirip transkript/karelerini hazırlayarak IDE'ni açtığında anında kullanıma hazır tutar.
 
 ---
 
 ## 60 Saniyede Hızlı Kurulum
 
 ### Yöntem 1: Tek Satır Çift Dilli Kurulum (Önerilen)
-En başta **Türkçe / English** dilini sorar; **Git**, **`uv`** ve **Node.js `22.19+` / `24.11+`** kontrolü yapar, repoyu `~/.send-to-agent/repo` içine indirir, seçtiğin ajana göre bağımlılıkları (isteğe bağlı \$0 lokal Whisper ile) kurar, **kendi ücretsiz Cloudflare hesabına** Worker'ı yayınlayıp **Worker URL'sini otomatik algılar** ve sana özel **Android PWA kurulum linki** ile seçtiğin ajanın MCP bloğunu verir:
+En başta **Türkçe / English** dilini sorar; **Git**, **`uv`** ve **Node.js `22.19+` / `24.11+`** kontrolü yapar, repoyu `~/.send-to-agent/repo` içine indirir, bağımlılıkları (isteğe bağlı \$0 lokal Whisper ile) kurar, **onay vermen halinde (`[e/H]` veya `--deploy-cloudflare` / `-DeployCloudflare`)** kendi ücretsiz Cloudflare hesabına Worker'ı yayınlar, **terminalde telefon eşleştirme QR kodunu** ve MCP ayar bloğunu verir:
 
 **Windows (PowerShell):**
 ```powershell
@@ -70,10 +72,10 @@ curl -fsSL https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/ins
 ### Yöntem 2: Yapay Zeka Ajanına Kurdur
 Antigravity, Codex, Claude Code veya Cursor'a şunu yaz:
 ```text
-https://github.com/ahmetsozerii/send-to-agent reposunu indir ve skills/send-to-agent/SKILL.md içindeki Workflow B adımlarını izleyerek MCP sunucusunu kur, kendi Cloudflare hesabıma Worker'ı deploy et ve telefonum için ajanina-yolla-android.json dosyasını üret.
+https://github.com/ahmetsozerii/send-to-agent reposunu indir ve skills/send-to-agent/SKILL.md içindeki Workflow B adımlarını izleyerek MCP sunucusunu kur, kendi Cloudflare hesabıma Worker'ı deploy et ve telefon eşleştirme QR kodunu göster.
 ```
 
-### Yöntem 3: Manuel Terminal Kurulumu (3 Komut)
+### Yöntem 3: Manuel Terminal Kurulumu & CLI Komutları
 **Gereksinimler:** [Git](https://git-scm.com/), [Python 3.11+](https://www.python.org/) + [uv](https://docs.astral.sh/uv/), [Node.js 22.19+ / 24.11+](https://nodejs.org/) *(yalnızca Cloudflare Worker için)* ve keyframe için opsiyonel [ffmpeg](https://ffmpeg.org/).
 
 ```powershell
@@ -88,15 +90,18 @@ uv sync --extra transcribe
 
 # 2. KENDİ Cloudflare hesabına giriş yap (mevcut sitelerine dokunmaz, ayrı Worker açar)
 cd ..\worker
-npm install
+npm ci
 npx cf auth login
 
-# 3. Kurulum sihirbazını çalıştır (Worker + D1 deploy, .env, ajanina-yolla-android.json üretimi)
+# 3. Kurulum sihirbazını çalıştır (Worker + D1 deploy, .env, QR kod ve MCP çıktısı)
 cd ..\mcp-server
 uv run send-to-agent setup --deploy --lang tr
-```
 
-> **Son Adım:** Üretilen `ajanina-yolla-android.json` dosyasını telefonuna gönder ve **[Görsel Mobil Kurulum Rehberi](./docs/setup-guide.tr.md)** içindeki adımları izle (uygulama mağaza linkleri ve görsellerle).
+# Faydalı CLI komutları:
+uv run send-to-agent qr                  # Telefon PWA eşleştirme QR kodunu tekrar göster
+uv run send-to-agent sync --watch        # Okunmamış paylaşımları arka planda ön-indir
+uv run send-to-agent export-android      # Android HTTP Shortcuts .json dosyasını dışa aktar
+```
 
 ---
 
@@ -104,10 +109,10 @@ uv run send-to-agent setup --deploy --lang tr
 
 | Yapay Zeka Ajanı | Örnek Kullanım Komutu |
 | :--- | :--- |
-| **Codex** | `$send-to-agent bu skill'i kullanarak son attığım videoyu incele ve videoda anlatılan işlemi kendi projemiz için nasıl kullanabileceğimizi araştır` |
-| **Antigravity** | `Gelen kutumdaki son videoyu izle ve videoda anlatılan tekniği bu projeye nasıl uygulayabileceğimizi araştır` |
-| **Claude Code** | `/send-to-agent son attığım videoyu (transkript + kilit karelerle) incele ve bu projeye nasıl uyarlayacağımızı planla` |
-| **Cursor / Windsurf** | `send-to-agent MCP araçlarıyla son gönderdiğim videoyu çek, transkript ve karelerini inceleyip projemize uyarlama önerisi çıkar` |
+| **Codex** | `$send-to-agent son attığım videoyu incele ve paylaştığım videolardan bu projeye uyan var mı kontrol et` |
+| **Antigravity** | `Attığım tüm videoları ve önemli özetlerini tek ekranda göster; bu projeye uygun bir skill varsa kurmayı öner` |
+| **Claude Code** | `/send-to-agent okunmamış videolarımı transkript ve kareleriyle incele, en uygunundan projemiz için skill üret` |
+| **Cursor / Windsurf** | `send-to-agent MCP araçlarıyla son gönderdiğim videoyu çek ve bundan .cursor/rules/ kural dosyası oluştur` |
 
 ---
 
@@ -127,5 +132,6 @@ Telefonda **"Ajanına Yolla"** dediğinde açılan listeden hangisini seçersen 
 ## Güvenlik
 
 - Tüm bulut API istekleri sabit zamanlı SHA-256 `timingSafeEqual` Bearer token doğrulamasıyla korunur.
+- Web arayüzü ve `/share` PWA sayfaları istek başına CSP nonce, `X-Frame-Options: DENY` ve sıfır `innerHTML` ile XSS'e karşı güçlendirilmiştir.
 - `.env` ve üretilen `*-android.json` dosyaları `.gitignore` içindedir — kişisel token içerdiği için kesinlikle internette paylaşma.
 - [MIT Lisansı](./LICENSE) ile tamamen özgür ve açık kaynaktır.

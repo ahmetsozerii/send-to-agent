@@ -36,6 +36,8 @@ class Settings:
     cookies_from_browser: str
     cookies_file: str
     whisper_model: str
+    max_video_height: int = 720
+    subtitle_langs: tuple[str, ...] = ("tr", "en")
 
     @property
     def db_path(self) -> Path:
@@ -103,6 +105,17 @@ def load_settings() -> Settings:
     cookies_file = get_val("SEND_TO_AGENT_COOKIES_FILE", "REELS_COOKIES_FILE", "")
     whisper_model = get_val("SEND_TO_AGENT_WHISPER_MODEL", "", "small")
 
+    raw_height = get_val("SEND_TO_AGENT_MAX_HEIGHT", "", "720")
+    try:
+        max_video_height = max(0, int(raw_height))
+    except ValueError:
+        max_video_height = 720
+
+    raw_sub_langs = get_val("SEND_TO_AGENT_SUBTITLE_LANGS", "", "tr,en")
+    subtitle_langs = tuple(
+        lang.strip().lower() for lang in raw_sub_langs.split(",") if lang.strip()
+    ) or ("tr", "en")
+
     return Settings(
         inbox_url=inbox_url,
         inbox_token=inbox_token,
@@ -111,4 +124,6 @@ def load_settings() -> Settings:
         cookies_from_browser=cookies_from_browser,
         cookies_file=cookies_file,
         whisper_model=whisper_model,
+        max_video_height=max_video_height,
+        subtitle_langs=subtitle_langs,
     )

@@ -128,14 +128,19 @@ for pair in \
   fi
 done
 
-printf "\n%s\n" "$(msg "[4/5] Telefondan 7/24 video yollamak icin kisisel Cloudflare Worker (ucretsiz, izole)..." "[4/5] Personal Cloudflare Worker for 24/7 phone sharing (free tier, isolated)...")"
-SHOULD_DEPLOY="yes"
-if [ -r "${TTY_IN}" ]; then
-  printf "%s: " "$(msg "Kendi Cloudflare hesabina simdi deploy edilsin mi? (Sadece link yapistiracaksan 'n' yaz) [E/n]" "Deploy your personal Cloudflare Worker inbox now? ('n' for pasted-link mode only) [Y/n]")"
+printf "\n%s\n" "$(msg "[4/5] Telefondan 7/24 video yollamak icin istege bagli kisisel Cloudflare Worker (ucretsiz, izole)..." "[4/5] Optional personal Cloudflare Worker for 24/7 phone sharing (free tier, isolated)...")"
+SHOULD_DEPLOY="no"
+for arg in "$@"; do
+  if [ "${arg}" = "--deploy-cloudflare" ]; then
+    SHOULD_DEPLOY="yes"
+  fi
+done
+if [ "${SHOULD_DEPLOY}" = "no" ] && [ -r "${TTY_IN}" ]; then
+  printf "%s: " "$(msg "Kendi Cloudflare hesabina simdi deploy edilsin mi? (Sadece link yapistiracaksan Enter'a bas) [e/H]" "Deploy your personal Cloudflare Worker inbox now? (Press Enter for local pasted-link mode) [y/N]")"
   read -r DEPLOY_NOW < "${TTY_IN}" || true
-  case "${DEPLOY_NOW:-Y}" in
-    [Nn]*) SHOULD_DEPLOY="no" ;;
-    *) SHOULD_DEPLOY="yes" ;;
+  case "${DEPLOY_NOW:-N}" in
+    [YyEe]*) SHOULD_DEPLOY="yes" ;;
+    *) SHOULD_DEPLOY="no" ;;
   esac
 fi
 
@@ -147,7 +152,7 @@ if [ "${SHOULD_DEPLOY}" = "yes" ]; then
   fi
   (
     cd "${REPO_DIR}/worker"
-    npm install --no-audit --no-fund
+    npm ci --no-audit --no-fund
     if ! npx cf auth whoami 2>/dev/null | grep -q '"authenticated": true'; then
       printf "%s\n" "$(msg "Tarayicinda Cloudflare giris sayfasi aciliyor..." "Opening Cloudflare sign-in in your browser...")"
       npx cf auth login

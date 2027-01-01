@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  mcp-server:
+    name: Python MCP Server (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --directory mcp-server --extra dev
+
+      - name: Run pytest
+        run: uv run --directory mcp-server pytest -v
+
+  worker:
+    name: Cloudflare Worker (check, test, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.20.0"
+          cache: "npm"
+          cache-dependency-path: worker/package-lock.json
+
+      - name: Install dependencies
+        run: npm --prefix worker ci --no-audit --no-fund
+
+      - name: Format, lint, and typecheck
+        run: npm --prefix worker run check
+
+      - name: Run Vitest suite
+        run: npm --prefix worker run test
+
+      - name: Build Worker bundle
+        run: npm --prefix worker run build

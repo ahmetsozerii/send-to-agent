@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Teach your AI coding agents new tactics straight from your phone — in 1 tap.</strong><br/>
-  Share any <strong>Instagram Reel, YouTube Short, TikTok, X, or LinkedIn video</strong> to your personal free Cloudflare inbox and let <strong>Antigravity, Codex, Claude Code, or Cursor</strong> study it and apply it to your project.
+  Share any <strong>Instagram Reel, YouTube Short/Live, TikTok, X, LinkedIn, Threads, Reddit video, GitHub repository, or web article</strong> to your personal free Cloudflare inbox and let <strong>Antigravity, Codex, Claude Code, or Cursor</strong> study it, proactively match it to your active project, and even turn it into a reusable skill.
 </p>
 
 <p align="center">
@@ -30,33 +30,35 @@
 
 ## Why `send-to-agent`?
 
-You are scrolling Instagram, YouTube Shorts, TikTok, or X on your phone and spot an awesome AI workflow, prompt trick, library, or growth tactic you want to try in your codebase. Normally you bookmark it and forget it — or waste 15 minutes re-explaining the video to your AI agent.
+You are scrolling Instagram, YouTube Shorts, TikTok, X, Reddit, or GitHub on your phone and spot an awesome AI workflow, skill, library, or prompt trick you want to use in your codebase. Normally you bookmark it and forget it — or waste 15 minutes re-explaining it to your AI agent.
 
 With **`send-to-agent`**:
-1. Tap **Share → Send to Agent** on your phone (and optionally pick which agent: **Antigravity, Codex, Claude Code, Cursor, or All**).
-2. Sit down at your computer and tell your AI agent:
-   > *"$send-to-agent inspect my latest video and research how we can apply the technique to our current project."*
-3. Your agent downloads the video locally, watches it natively (or extracts **\$0 local Whisper speech transcripts + `ffmpeg` keyframes**), inspects your codebase, and hands you a concrete implementation plan — while archiving the tactic in a searchable SQLite FTS5 knowledge base.
+1. Tap **Share → Send to Agent** on your phone (optionally pick an agent, add a 1-tap quick-note chip, or group into a collection).
+2. Your agent can pull everything in one unified **All Videos & Highlights Overview**, OR **proactively inspect your shared videos while you work on a project** and ask:
+   > *"I found a skill in a video you shared that fits this project (`cloudflare`, `mcp`). Want me to install and apply it?"*
+3. If you say yes, your agent turns the video straight into a reusable `.agents/skills/<slug>/SKILL.md` (or `.claude/skills/` / `.cursor/rules/`) file with 1 tool call — while archiving every insight, repo, and CLI command in a searchable SQLite FTS5 knowledge base.
 
 ---
 
 ## Features & \$0 Cost Guarantee
 
-- **Multi-Platform Support:** Instagram Reels & Posts, YouTube Shorts & Videos, TikTok, X (Twitter), and LinkedIn.
-- **100% Individual & Private (\$0/month):** Every user deploys to their **own** Cloudflare Free account (100,000 requests/day + D1 5M reads/day + `traces: false` so there are zero surprise fees). No central server ever sees your links.
-- **Works with ALL AI Agents:**
-  - **Video-native agents (Antigravity / Gemini):** Inspect the downloaded `.mp4` directly (frames + audio).
-  - **Text/Image agents (Codex, Claude Code, Cursor, Windsurf):** Automatic **\$0 local `faster-whisper` audio transcription** + **`ffmpeg` keyframe screenshots** — zero OpenAI/cloud API fees!
-- **Multi-Agent Routing from One Phone:** Use one phone and one Worker to send videos to **Antigravity**, **Codex**, **Claude Code**, or **Cursor** separately on the same computer (`target_agent` channel routing).
-- **Zero-App Android Setup (Built-in PWA Share Target!):** Open your personal Worker URL in Android Chrome → tap **Install App** → **"Ajanına Yolla"** appears directly inside Instagram, YouTube, TikTok, X & LinkedIn Share menus with its own icon — **no Play Store app, no APK, no JSON transfer needed!** *(Android HTTP Shortcuts `.json` export and iOS manual Shortcuts guides are also included.)*
-- **Built-in Web Dashboard & 1-Tap Auto-Send:** Visit your Worker URL (`https://send-to-agent-inbox.<you>.workers.dev/`) to browse your inbox, toggle 1-tap auto-send, or paste links from any device.
+- **9 Supported Content Sources:** Instagram Reels/Posts/Share, YouTube Shorts/Videos/Live, TikTok, X (`x.com` / `fxtwitter` / `vxtwitter`), LinkedIn (`lnkd.in`), Threads, Reddit, **GitHub Repositories** (auto-reads repo metadata + README via GitHub API), and **Web Articles / Blog Posts** (clean HTML reader).
+- **Subtitle-First Speed & Local Cache (\$0):** Automatically pulls existing platform subtitles (VTT/SRT) in ~1 second at \$0 before ever touching Whisper, reuses cached `.mp4` files, caps downloads at `720p` by default, and runs `ffmpeg` keyframes + `faster-whisper` in parallel.
+- **Unified All-Videos Digest & Proactive Project Matching:**
+  - **`get_video_overview` + Dashboard "All Summaries" Panel:** View every shared video/article, status, star, collection, and key highlights in one place.
+  - **`check_project_matches`:** Inspects your active workspace (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, skills) and surfaces matching shared videos/repos proactively so you never have to re-prompt.
+  - **`generate_skill_from_video`:** One-click conversion of any analyzed video/article into a project-ready `SKILL.md` or Cursor `.mdc` rule, complete with auto-mined GitHub repos, packages, and CLI commands.
+- **100% Individual & Private (\$0/month):** Every user deploys to their **own** Cloudflare Free account (100,000 requests/day + D1 5M reads/day + `traces: false`). No central server ever sees your links.
+- **Zero-App Android Setup + Terminal QR Onboarding:** Open your personal Worker URL in Android Chrome (or scan the terminal QR code printed by `send-to-agent qr`) → tap **Install App** → **"Ajanına Yolla"** appears directly inside your phone's Share menu with 1-tap quick-note chips, collections, and stars.
+- **Hardened Bilingual Web Dashboard:** Built with strict per-request CSP nonces, zero `innerHTML`, live `/inbox/stats`, search (`?q=`), favorites (`★`), collections, mined repo/package pills, and one-click digest copy.
+- **Background Pre-Fetch CLI (`send-to-agent sync`):** Pre-download unread phone shares (optionally `--watch`) in the background so videos, transcripts, and keyframes are already waiting locally when you open your IDE.
 
 ---
 
 ## 60-Second Quickstart
 
 ### Option 1: One-Line Bilingual Installer (Recommended)
-Asks your language (**Turkish / English**), checks **Git**, **`uv`**, and **Node.js `22.19+` / `24.11+`**, installs dependencies (with optional \$0 local Whisper transcription), installs `SKILL.md`, deploys to **your own** free Cloudflare account, **auto-detects your Worker URL**, and prints your **1-tap Android PWA setup link** + MCP config snippet for your chosen AI agent:
+Asks your language (**Turkish / English**), checks **Git**, **`uv`**, and **Node.js `22.19+` / `24.11+`**, installs dependencies (with optional \$0 local Whisper), installs `SKILL.md`, optionally deploys to **your own** free Cloudflare account (opt-in `[y/N]` or pass `--deploy-cloudflare` / `-DeployCloudflare`), **auto-detects your Worker URL**, prints a **terminal QR code** for instant phone pairing, and outputs your MCP config snippet:
 
 **Windows (PowerShell):**
 ```powershell
@@ -71,10 +73,10 @@ curl -fsSL https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/ins
 ### Option 2: Let Your AI Agent Install It Automatically
 Give your AI coding agent (Antigravity, Codex, Claude Code, or Cursor) this prompt:
 ```text
-Clone https://github.com/ahmetsozerii/send-to-agent and follow skills/send-to-agent/SKILL.md (Workflow B) to install the MCP server, deploy the Worker to my Cloudflare account, and export my Android HTTP Shortcuts JSON file.
+Clone https://github.com/ahmetsozerii/send-to-agent and follow skills/send-to-agent/SKILL.md (Workflow B) to install the MCP server, deploy the Worker to my Cloudflare account, and print my mobile PWA QR code.
 ```
 
-### Option 3: Manual CLI Setup (3 Commands)
+### Option 3: Manual CLI Setup & Commands
 **Prerequisites:** [Git](https://git-scm.com/), [Python 3.11+](https://www.python.org/) + [uv](https://docs.astral.sh/uv/), [Node.js 22.19+ / 24.11+](https://nodejs.org/) *(only for Cloudflare Worker)*, and optional [ffmpeg](https://ffmpeg.org/) *(for keyframes)*.
 
 ```bash
@@ -89,15 +91,18 @@ uv sync --extra transcribe
 
 # 2. Sign in to YOUR Cloudflare account (isolated Worker — never touches existing sites)
 cd ../worker
-npm install
+npm ci
 npx cf auth login
 
-# 3. Run the interactive wizard (deploys Worker + D1, writes .env, exports Android JSON, prints MCP configs)
+# 3. Run the interactive wizard (deploys Worker + D1, writes .env, prints QR + MCP configs)
 cd ../mcp-server
 uv run send-to-agent setup --deploy --lang en
-```
 
-> **Next:** Send the generated `send-to-agent-android.json` file to your phone and follow the **[Visual Mobile Setup Guide](./docs/setup-guide.md)** (Android HTTP Shortcuts & iOS Shortcuts with direct store links).
+# Useful CLI utilities:
+uv run send-to-agent qr                  # Reprint mobile PWA pairing QR code in terminal
+uv run send-to-agent sync --watch        # Background pre-fetcher for unread phone shares
+uv run send-to-agent export-android      # Export Android HTTP Shortcuts .json file
+```
 
 ---
 
@@ -105,10 +110,10 @@ uv run send-to-agent setup --deploy --lang en
 
 | AI Agent | Example Prompt |
 | :--- | :--- |
-| **Codex** | `$send-to-agent use this skill to inspect the latest video I sent and research how we can apply the workflow to our current project` |
-| **Antigravity** | `Check my send-to-agent inbox, watch the latest video, and propose how to apply it to this project` |
-| **Claude Code** | `/send-to-agent check my latest sent video (extract transcript + keyframes) and research how to use that tactic in this repo` |
-| **Cursor / Windsurf** | `Use the send-to-agent MCP tools to ingest my latest inbox video with keyframes + transcript and map it onto our codebase` |
+| **Codex** | `$send-to-agent inspect my latest video and check if any of my shared videos match this project` |
+| **Antigravity** | `Show me all my shared videos with their key takeaways, and check if any skill fits our active project` |
+| **Claude Code** | `/send-to-agent ingest my unread videos (with transcript + keyframes) and generate a project skill from the best one` |
+| **Cursor / Windsurf** | `Use send-to-agent MCP tools to pull my latest inbox item and generate a .cursor/rules/ file from it` |
 
 ---
 
@@ -130,7 +135,7 @@ Running Antigravity, Codex, and Claude Code on the same PC? Give each agent its 
 }
 ```
 
-When you share a video on your phone and pick **Claude Code**, only Claude sees it (while shares marked **All Agents** are visible to every agent).
+When you share a link on your phone and pick **Claude Code**, only Claude sees it (while shares marked **All Agents** are visible to every agent).
 
 ---
 
@@ -138,21 +143,30 @@ When you share a video on your phone and pick **Claude Code**, only Claude sees 
 
 | Tool | Description |
 | :--- | :--- |
-| `get_setup_status` | Verifies local DB, `yt-dlp`, `ffmpeg`, `faster-whisper`, and Cloudflare Worker health |
-| `list_inbox` | Lists unread/processed videos from your personal Cloudflare inbox (filterable by `agent` and `platform`) |
-| `ingest_inbox_item` | Downloads `.mp4` + metadata (and optional local keyframes + Whisper transcript) and syncs status |
-| `fetch_media` | Directly ingests any pasted URL without needing Cloudflare configured |
-| `extract_media_context` | Runs `$0` local `ffmpeg` keyframes + `faster-whisper` transcription on an already downloaded video |
-| `save_item_analysis` | Saves summary, tags, key points, and project-applicability notes to SQLite FTS5 + Cloudflare D1 |
-| `search_knowledge` | Full-text search across all saved videos, transcripts, summaries, and project plans |
-| `list_saved_items` | Lists archived videos filtered by status, platform, agent, or tag |
-| `export_android_shortcut` | Exports a personalized, ready-to-import Android HTTP Shortcuts `.json` file |
-| `mark_inbox_status` / `delete_inbox_item` | Archives or deletes items in the cloud inbox |
+| `get_setup_status` | Verifies local DB, disk usage, `yt-dlp`, `ffmpeg`, `faster-whisper`, supported platforms, and Cloudflare Worker health |
+| `list_inbox` | Lists cloud inbox items (filterable by `status`, `agent`, `platform`, `q`, `starred_only`, `collection`) |
+| `push_to_inbox` | Enqueues a video, GitHub repo, or article URL into your cloud inbox (supports routing, collections, stars) |
+| `ingest_inbox_item` / `ingest_next_unread` | Downloads `.mp4` / GitHub README / article text, extracts `$0` subtitles + auto-mined repos/packages/commands, and optionally runs local keyframes + Whisper |
+| `fetch_media` | Directly ingests any pasted URL (video, GitHub repo, or web article) without needing Cloudflare configured |
+| `extract_media_context` | Runs `$0` local `ffmpeg` keyframes + `faster-whisper` transcription (skipping Whisper when subtitles already exist) |
+| `save_item_analysis` | Saves summary, tags, key points, project applicability, and mined resources to SQLite FTS5 + Cloudflare D1 |
+| `get_video_overview` | Returns **ALL** shared videos/articles + key highlights in one unified JSON or Markdown view (filterable by `starred_only`, `collection`) |
+| `check_project_matches` | Scans the active project's stack and proactively matches saved/unread videos & repos with ready-to-ask TR/EN suggestions |
+| `generate_skill_from_video` | Turns an analyzed video/article into a ready-to-use `.agents/skills/<slug>/SKILL.md`, `.claude/skills/`, or `.cursor/rules/<slug>.mdc` file |
+| `mark_applied_to_project` | Records a tactic/skill as `applied` or `skipped` for a specific project so it won't be re-suggested |
+| `toggle_saved_star` / `set_saved_collection` | Stars/unstars or assigns a collection group locally and syncs to Cloudflare D1 |
+| `search_knowledge` / `list_saved_items` | Full-text FTS5 search and filtered listing across all archived items |
+| `get_knowledge_stats` | Local & cloud statistics (platforms, agents, top tags, disk storage usage) |
+| `cleanup_media_files` / `delete_saved_item` | Frees old `.mp4`/`.jpg` disk space (with `dry_run=True` preview) while preserving SQLite notes, or deletes an item |
+| `export_knowledge_markdown` | Exports your saved archive to an Obsidian/Notion-compatible Markdown digest |
+| `export_android_shortcut` | Exports a personalized Android HTTP Shortcuts `.json` file |
+| `mark_inbox_status` / `delete_inbox_item` | Updates status or permanently deletes an item in the cloud inbox |
 
 ---
 
 ## Security & Privacy
 
 - All cloud inbox endpoints require `Authorization: Bearer <INGEST_TOKEN>` verified with constant-time SHA-256 `crypto.subtle.timingSafeEqual`.
+- Web Dashboard & `/share` PWA enforce per-request CSP nonces, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and zero `innerHTML`.
 - `.env` and exported `*-android.json` files are `.gitignore`d by default — **never commit or share them publicly**.
 - Licensed under the [MIT License](./LICENSE).

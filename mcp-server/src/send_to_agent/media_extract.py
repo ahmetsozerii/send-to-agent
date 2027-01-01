@@ -7,13 +7,19 @@ with $0 API cost.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import shutil
 import subprocess
+import threading
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger("send_to_agent.media_extract")
+
+_WHISPER_CACHE: dict[tuple[str, str, str], Any] = {}
+_WHISPER_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -22,6 +28,19 @@ class MediaExtractionResult:
     transcript: str
     keyframe_note: str
     transcript_note: str
+
+
+def _get_whisper_model(model_size: str, device: str = "cpu", compute_type: str = "int8") -> Any:
+    key = (model_size, device, compute_type)
+    with _WHISPER_LOCK:
+        cached = _WHISPER_CACHE.get(key)
+        if cached is not None:
+            return cached
+        from faster_whisper import WhisperModel  # type: ignore[import-not-found]
+
+        model = WhisperModel(model_size, device=device, compute_type=compute_type)
+        _WHISPER_CACHE[key] = model
+        return model
 
 
 def _probe_duration(video_path: Path) -> float | None:
@@ -110,21 +129,23 @@ def transcribe_audio_local(
     *,
     model_size: str = "small",
 ) -> tuple[str, str]:
-    """Transcribe speech locally using open-source faster-whisper ($0, offline)."""
+    """Transcribe speech locally using open-source faster-whisper ($0, offline, cached model)."""
     if not video_path.is_file():
         return "", f"Video file not found: {video_path}"
 
     try:
-        from faster_whisper import WhisperModel  # type: ignore[import-not-found]
+        model = _get_whisper_model(model_size)
     except ImportError:
         return (
             "",
             "Local transcription extra is not installed. Run `uv sync --extra transcribe` "
             "(or `pip install faster-whisper`) for free 100% offline audio transcripts ($0).",
         )
+    except Exception as exc:
+        logger.warning("Local whisper model init failed: %s", exc)
+        return "", f"Local transcription error: {exc}"
 
     try:
-        model = WhisperModel(model_size, device="cpu", compute_type="int8")
         segments, info = model.transcribe(str(video_path), vad_filter=True)
         lines: list[str] = []
         for seg in segments:
@@ -149,17 +170,38 @@ def extract_media_context(
     do_transcribe: bool = True,
     max_frames: int = 6,
     whisper_model: str = "small",
+    existing_transcript: str = "",
+    force_whisper: bool = False,
 ) -> MediaExtractionResult:
-    """Run local keyframe extraction and/or local Whisper audio transcription."""
+    """Run local keyframe extraction and/or local Whisper audio transcription (parallelized)."""
     keyframes: list[str] = []
     kf_note = "Skipped keyframes."
-    if do_keyframes:
-        keyframes, kf_note = extract_keyframes(video_path, frames_root, max_frames=max_frames)
-
-    transcript = ""
+    transcript = existing_transcript.strip()
     tr_note = "Skipped audio transcription."
-    if do_transcribe:
-        transcript, tr_note = transcribe_audio_local(video_path, model_size=whisper_model)
+
+    need_whisper = do_transcribe and (force_whisper or not transcript)
+    if do_transcribe and transcript and not force_whisper:
+        tr_note = "Reused existing platform subtitles / transcript ($0, instant)."
+
+    if do_keyframes and need_whisper:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            kf_future = pool.submit(
+                extract_keyframes, video_path, frames_root, max_frames=max_frames
+            )
+            tr_future = pool.submit(
+                transcribe_audio_local, video_path, model_size=whisper_model
+            )
+            keyframes, kf_note = kf_future.result()
+            transcript, tr_note = tr_future.result()
+    else:
+        if do_keyframes:
+            keyframes, kf_note = extract_keyframes(
+                video_path, frames_root, max_frames=max_frames
+            )
+        if need_whisper:
+            transcript, tr_note = transcribe_audio_local(
+                video_path, model_size=whisper_model
+            )
 
     return MediaExtractionResult(
         keyframes=keyframes,

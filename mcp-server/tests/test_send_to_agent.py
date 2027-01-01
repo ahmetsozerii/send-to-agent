@@ -169,12 +169,24 @@ async def test_mcp_server_registers_all_tools(
     assert {
         "get_setup_status",
         "list_inbox",
+        "push_to_inbox",
         "ingest_inbox_item",
+        "ingest_next_unread",
         "fetch_media",
         "extract_media_context",
         "save_item_analysis",
+        "generate_skill_from_video",
+        "toggle_saved_star",
+        "set_saved_collection",
+        "get_video_overview",
+        "check_project_matches",
+        "mark_applied_to_project",
         "search_knowledge",
         "list_saved_items",
+        "get_knowledge_stats",
+        "cleanup_media_files",
+        "delete_saved_item",
+        "export_knowledge_markdown",
         "export_android_shortcut",
         "mark_inbox_status",
         "delete_inbox_item",
@@ -183,6 +195,431 @@ async def test_mcp_server_registers_all_tools(
     status = json.loads(await server.get_setup_status())
     assert status["saved_items_count"] == 0
     assert status["cloud_inbox"]["configured"] is False
+    assert status["max_video_height"] == 720
+    assert "threads" in status["supported_platforms"]
+    assert "reddit" in status["supported_platforms"]
+    assert "github" in status["supported_platforms"]
+    assert "article" in status["supported_platforms"]
+
+
+def test_extract_media_url_expanded_platforms_and_punctuation() -> None:
+    cases = [
+        (
+            "Şuna bak: https://www.instagram.com/share/reel/BA_xyz99/?igsh=123.",
+            "instagram",
+            "BA_xyz99",
+            "https://www.instagram.com/share/reel/BA_xyz99/",
+        ),
+        (
+            "https://www.instagram.com/share/ShareToken77/",
+            "instagram",
+            "ShareToken77",
+            "https://www.instagram.com/share/ShareToken77/",
+        ),
+        (
+            "(https://www.youtube.com/live/LiveId12345?si=abc)",
+            "youtube",
+            "LiveId12345",
+            "https://www.youtube.com/watch?v=LiveId12345",
+        ),
+        (
+            "https://www.youtube.com/embed/EmbId99999",
+            "youtube",
+            "EmbId99999",
+            "https://www.youtube.com/watch?v=EmbId99999",
+        ),
+        (
+            "https://www.tiktok.com/t/ZT8AbCdEf/",
+            "tiktok",
+            "ZT8AbCdEf",
+            "https://www.tiktok.com/t/ZT8AbCdEf/",
+        ),
+        (
+            "https://fxtwitter.com/dev/status/1911111111111111111?s=46!",
+            "x",
+            "1911111111111111111",
+            "https://x.com/dev/status/1911111111111111111",
+        ),
+        (
+            "https://lnkd.in/gAbCd123",
+            "linkedin",
+            "gAbCd123",
+            "https://lnkd.in/gAbCd123",
+        ),
+        (
+            "https://www.threads.com/@builder/post/C9AbCdEf123?xmt=1",
+            "threads",
+            "C9AbCdEf123",
+            "https://www.threads.net/@builder/post/C9AbCdEf123",
+        ),
+        (
+            "https://www.reddit.com/r/LocalLLaMA/comments/1abc2de/cool_mcp_tool/?utm_source=share",
+            "reddit",
+            "1abc2de",
+            "https://www.reddit.com/r/LocalLLaMA/comments/1abc2de/cool_mcp_tool/",
+        ),
+        (
+            "https://redd.it/1xyz999.",
+            "reddit",
+            "1xyz999",
+            "https://redd.it/1xyz999",
+        ),
+        (
+            "Great MCP repo: https://github.com/modelcontextprotocol/python-sdk?tab=readme-ov-file",
+            "github",
+            "modelcontextprotocol_python-sdk",
+            "https://github.com/modelcontextprotocol/python-sdk",
+        ),
+        (
+            "Read this guide https://developers.cloudflare.com/workers/runtime-apis/fetch/",
+            "article",
+            None,
+            "https://developers.cloudflare.com/workers/runtime-apis/fetch/",
+        ),
+    ]
+    for raw, platform, media_id, canonical in cases:
+        parsed = extract_media_url(raw)
+        assert parsed.platform == platform
+        if media_id is not None:
+            assert parsed.media_id == media_id
+        assert parsed.canonical_url == canonical
+
+
+def test_parse_vtt_or_srt_deduplicates_rolling_captions() -> None:
+    from send_to_agent.downloader import parse_vtt_or_srt
+
+    vtt = """WEBVTT
+Kind: captions
+Language: tr
+
+00:00:01.000 --> 00:00:03.000
+<c>Merhaba</c> arkadaşlar &amp; geliştiriciler
+
+00:00:03.000 --> 00:00:05.000
+Merhaba arkadaşlar &amp; geliştiriciler bugün MCP kuruyoruz
+
+00:00:05.000 --> 00:00:07.000
+bugün MCP kuruyoruz
+"""
+    parsed = parse_vtt_or_srt(vtt)
+    assert "[00:01] Merhaba arkadaşlar & geliştiriciler" in parsed
+    assert "[00:03] bugün MCP kuruyoruz" in parsed
+    assert parsed.count("bugün MCP kuruyoruz") == 1
+
+
+def test_extract_media_context_reuses_existing_transcript(tmp_path: Path) -> None:
+    from send_to_agent.media_extract import extract_media_context
+
+    fake_video = tmp_path / "demo.mp4"
+    fake_video.write_bytes(b"fake")
+    result = extract_media_context(
+        fake_video,
+        tmp_path / "frames",
+        do_keyframes=False,
+        do_transcribe=True,
+        existing_transcript="[00:00] Instant platform caption",
+    )
+    assert result.transcript == "[00:00] Instant platform caption"
+    assert "Reused existing platform subtitles" in result.transcript_note
+
+
+def test_fts5_special_chars_cleanup_stats_export_and_overview(tmp_path: Path) -> None:
+    db = KnowledgeDatabase(tmp_path / "knowledge.db")
+    videos_dir = tmp_path / "videos"
+    frames_dir = tmp_path / "frames"
+    videos_dir.mkdir()
+    frames_dir.mkdir()
+
+    vfile = videos_dir / "youtube_Next01.mp4"
+    vfile.write_bytes(b"0" * 4096)
+    kdir = frames_dir / "youtube_Next01"
+    kdir.mkdir()
+    kfile = kdir / "frame_01.jpg"
+    kfile.write_bytes(b"1" * 1024)
+
+    item = db.upsert_item(
+        url="https://www.youtube.com/shorts/Next01",
+        platform="youtube",
+        media_id="Next01",
+        target_agent="antigravity",
+        intent="skill",
+        title="Next.js & MCP-Server caching trick",
+        video_path=str(vfile),
+        keyframes=[str(kfile)],
+        transcript="[00:00] Use next.js caching with mcp-server",
+    )
+    db.save_analysis(
+        item["id"],
+        summary="Next.js + MCP caching architecture",
+        tags="next.js, mcp-server, caching",
+        key_points="- Cache D1 schema per isolate\n- Reuse httpx connection pool",
+        project_applicability="Apply directly to worker/src/index.ts",
+    )
+
+    # FTS5 queries with hyphens and dots should not fail or negate tokens
+    assert len(db.search_items("mcp-server")) == 1
+    assert len(db.search_items("next.js")) == 1
+    assert len(db.search_items("cach")) == 1
+
+    # Stats check
+    stats = db.get_stats(videos_dir=videos_dir, frames_dir=frames_dir)
+    assert stats["total_items"] == 1
+    assert stats["by_platform"]["youtube"] == 1
+    assert stats["storage"]["videos_bytes"] == 4096
+    assert stats["storage"]["frames_bytes"] == 1024
+
+    # Overview check
+    overview = db.get_overview()
+    assert len(overview) == 1
+    assert overview[0]["highlights"] == [
+        "Cache D1 schema per isolate",
+        "Reuse httpx connection pool",
+    ]
+
+    # Markdown export check
+    md = db.export_markdown(include_transcript=True)
+    assert "Next.js & MCP-Server caching trick" in md
+    assert "Cache D1 schema per isolate" in md
+    assert "<details><summary>Transcript</summary>" in md
+
+    # Cleanup dry_run should NOT delete files
+    dry = db.cleanup_media_files(older_than_days=0, only_processed=True, dry_run=True)
+    assert dry["files_removed"] == 2
+    assert vfile.exists()
+
+    # Actual cleanup deletes files while preserving SQLite knowledge notes
+    cleaned = db.cleanup_media_files(older_than_days=0, only_processed=True, dry_run=False)
+    assert cleaned["files_removed"] == 2
+    assert not vfile.exists()
+    preserved = db.get_item(item["id"])
+    assert preserved is not None
+    assert preserved["summary"] == "Next.js + MCP caching architecture"
+    assert preserved["video_path"] == ""
+
+    # Delete item cleanly removes row
+    deleted = db.delete_item(item["id"])
+    assert deleted is not None and deleted["deleted"] is True
+    assert db.count_items() == 0
+
+
+@pytest.mark.asyncio
+async def test_proactive_project_matcher_and_overview_tools(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from send_to_agent import server
+
+    data_dir = tmp_path / "data"
+    proj_dir = tmp_path / "demo-cloudflare-mcp"
+    proj_dir.mkdir()
+    (proj_dir / "skills").mkdir()
+    (proj_dir / "package.json").write_text(
+        json.dumps({"devDependencies": {"typescript": "^5.0.0", "vitest": "^2.0.0"}}),
+        encoding="utf-8",
+    )
+    (proj_dir / "cloudflare.config.ts").write_text("export default {};", encoding="utf-8")
+    (proj_dir / "pyproject.toml").write_text(
+        '[project]\ndependencies = ["mcp>=2.0.0", "httpx>=0.28.0"]\n',
+        encoding="utf-8",
+    )
+
+    monkeypatch.setenv("SEND_TO_AGENT_DATA_DIR", str(data_dir))
+    monkeypatch.delenv("SEND_TO_AGENT_INBOX_URL", raising=False)
+    monkeypatch.delenv("SEND_TO_AGENT_INBOX_TOKEN", raising=False)
+
+    _, db, _ = server._runtime()
+    saved = db.upsert_item(
+        url="https://www.instagram.com/reel/SkillCf01/",
+        platform="instagram",
+        media_id="SkillCf01",
+        target_agent="antigravity",
+        intent="skill",
+        title="Cloudflare D1 + MCP Skill automation",
+    )
+    db.save_analysis(
+        saved["id"],
+        summary="Build a Cloudflare Workers D1 caching skill for MCP agents",
+        tags="cloudflare, d1, mcp, skill",
+        key_points="- Auto-cache schema in Workers\n- Add proactive project skill",
+        project_applicability="Fits Cloudflare + Python MCP repositories",
+    )
+
+    # 1. check_project_matches finds the skill video and crafts a TR/EN suggestion question
+    match_res = json.loads(
+        await server.check_project_matches(
+            project_dir=str(proj_dir), include_unread_inbox=False
+        )
+    )
+    assert match_res["matched_count"] == 1
+    top = match_res["matches"][0]
+    assert top["item_id"] == saved["id"]
+    assert top["recommendation_type"] == "skill"
+    assert "cloudflare" in top["matched_keywords"]
+    assert "projenize uygun" in top["suggested_question_tr"]
+
+    # 2. get_video_overview returns all videos & highlights in one call (markdown & json)
+    overview_json = json.loads(await server.get_video_overview(include_cloud=False))
+    assert overview_json["total_count"] == 1
+    assert len(overview_json["items"][0]["highlights"]) == 2
+
+    overview_md = await server.get_video_overview(
+        include_cloud=False, output_format="markdown"
+    )
+    assert "Tüm Videolar & Önemli Özetler" in overview_md
+    assert "Auto-cache schema in Workers" in overview_md
+
+    # 3. mark_applied_to_project prevents duplicate suggestion in the same project
+    marked = json.loads(
+        await server.mark_applied_to_project(
+            saved["id"], proj_dir.name, note="Installed skill", decision="applied"
+        )
+    )
+    assert marked["updated"] is True
+
+    after_res = json.loads(
+        await server.check_project_matches(
+            project_dir=str(proj_dir), include_unread_inbox=False
+        )
+    )
+    assert after_res["matched_count"] == 0
+
+
+def test_content_resource_mining_and_html_reader() -> None:
+    from send_to_agent.content_extract import extract_resources_from_text, html_to_clean_text
+
+    res = extract_resources_from_text(
+        "Check https://github.com/astral-sh/uv and run `uv add httpx` or `npm install @cloudflare/workers-types`",
+        "Also install faster-whisper via `pip install faster-whisper`.",
+    )
+    assert "https://github.com/astral-sh/uv" in res["repos"]
+    assert "httpx" in res["packages"]
+    assert "@cloudflare/workers-types" in res["packages"]
+    assert "faster-whisper" in res["packages"]
+    assert any("uv add httpx" in cmd for cmd in res["commands"])
+
+    html = """
+    <html><head><title>Edge Caching Guide</title><meta name="description" content="D1 tips"><style>body{color:red}</style></head>
+    <body><script>alert(1)</script><article><h1>Fast D1 Queries</h1><p>Cache schema once per isolate.</p></article></body></html>
+    """
+    title, description, body = html_to_clean_text(html)
+    assert title == "Edge Caching Guide"
+    assert description == "D1 tips"
+    assert "Fast D1 Queries" in body
+    assert "Cache schema once per isolate." in body
+    assert "alert(1)" not in body
+
+
+@pytest.mark.asyncio
+async def test_skill_generator_stars_and_collections(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from send_to_agent import server
+
+    data_dir = tmp_path / "data"
+    proj_dir = tmp_path / "my-app"
+    proj_dir.mkdir()
+
+    monkeypatch.setenv("SEND_TO_AGENT_DATA_DIR", str(data_dir))
+    monkeypatch.delenv("SEND_TO_AGENT_INBOX_URL", raising=False)
+    monkeypatch.delenv("SEND_TO_AGENT_INBOX_TOKEN", raising=False)
+
+    _, db, _ = server._runtime()
+    item = db.upsert_item(
+        url="https://github.com/ahmetsozerii/send-to-agent",
+        platform="github",
+        media_id="ahmetsozerii_send-to-agent",
+        target_agent="antigravity",
+        intent="skill",
+        title="Send to Agent Workflow",
+    )
+    await server.save_item_analysis(
+        item["id"],
+        summary="Automate mobile-to-IDE video research with `uv add mcp` and https://github.com/modelcontextprotocol/python-sdk",
+        tags="mcp, workflow, automation",
+        key_points="- Pull unread items automatically\n- Generate project skills",
+        project_applicability="Use inside any coding repository",
+    )
+
+    # Toggle star & assign collection
+    star_res = json.loads(await server.toggle_saved_star(item["id"], starred=True))
+    assert star_res["updated"] is True
+    assert star_res["item"]["starred"] is True
+
+    col_res = json.loads(await server.set_saved_collection(item["id"], "ai-skills"))
+    assert col_res["updated"] is True
+    assert col_res["item"]["collection"] == "ai-skills"
+
+    filtered = json.loads(
+        await server.list_saved_items(starred_only=True, collection="ai-skills")
+    )
+    assert filtered["count"] == 1
+    assert (
+        "https://github.com/modelcontextprotocol/python-sdk"
+        in filtered["results"][0]["extracted_resources"]["repos"]
+    )
+
+    filtered_empty = json.loads(
+        await server.list_saved_items(starred_only=True, collection="other")
+    )
+    assert filtered_empty["count"] == 0
+
+    ov = json.loads(
+        await server.get_video_overview(
+            include_cloud=False, starred_only=True, collection="ai-skills"
+        )
+    )
+    assert ov["total_count"] == 1
+    assert ov["items"][0]["starred"] is True
+    assert ov["items"][0]["collection"] == "ai-skills"
+
+    # Generate universal .agents/skills/<slug>/SKILL.md
+    gen_agents = json.loads(
+        await server.generate_skill_from_video(
+            item["id"],
+            project_dir=str(proj_dir),
+            skill_name="mobile-video-tactics",
+            target_format="agents",
+        )
+    )
+    assert gen_agents["created"] is True
+    skill_file = Path(gen_agents["file_path"])
+    assert skill_file.exists()
+    content = skill_file.read_text(encoding="utf-8")
+    assert "name: mobile-video-tactics" in content
+    assert "Pull unread items automatically" in content
+    assert "modelcontextprotocol/python-sdk" in content
+
+    # Generate Cursor .cursor/rules/<slug>.mdc
+    gen_cursor = json.loads(
+        await server.generate_skill_from_video(
+            item["id"],
+            project_dir=str(proj_dir),
+            skill_name="mobile-video-tactics",
+            target_format="cursor",
+        )
+    )
+    assert gen_cursor["created"] is True
+    cursor_file = Path(gen_cursor["file_path"])
+    assert cursor_file.suffix == ".mdc"
+    assert cursor_file.exists()
+
+
+def test_pure_python_qr_terminal_renderer() -> None:
+    from send_to_agent.qr_terminal import encode_qr_matrix, render_qr_terminal
+
+    url = "https://send-to-agent-inbox.demo.workers.dev/#token=abcdef0123456789abcdef0123456789"
+    matrix = encode_qr_matrix(url)
+    size = len(matrix)
+    assert size >= 29
+    assert all(len(row) == size for row in matrix)
+    # Verify top-left 7x7 finder pattern outer ring is dark (True)
+    assert all(matrix[0][c] for c in range(7))
+    assert all(matrix[6][c] for c in range(7))
+    assert all(matrix[r][0] for r in range(7))
+    assert all(matrix[r][6] for r in range(7))
+
+    rendered = render_qr_terminal(url)
+    assert len(rendered.splitlines()) >= (size // 2)
+    assert any(ch in rendered for ch in ("█", "▀", "▄"))
 
 
 def test_extract_worker_url_from_cf_deploy_output() -> None:

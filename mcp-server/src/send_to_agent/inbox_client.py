@@ -18,6 +18,20 @@ class InboxClient:
         self.base_url = base_url.rstrip("/")
         self.token = token
         self.timeout = timeout
+        self._client: httpx.AsyncClient | None = None
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                timeout=self.timeout,
+                limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+            )
+        return self._client
+
+    async def aclose(self) -> None:
+        if self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
+            self._client = None
 
     @property
     def is_configured(self) -> bool:
@@ -41,10 +55,17 @@ class InboxClient:
     async def health(self) -> dict[str, Any]:
         if not self.base_url:
             return {"ok": False, "error": "SEND_TO_AGENT_INBOX_URL is not set"}
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            resp = await client.get(f"{self.base_url}/health")
-            resp.raise_for_status()
-            return dict(resp.json())
+        client = self._get_client()
+        resp = await client.get(f"{self.base_url}/health")
+        resp.raise_for_status()
+        return dict(resp.json())
+
+    async def get_stats(self) -> dict[str, Any]:
+        self._require_configured()
+        client = self._get_client()
+        resp = await client.get(f"{self.base_url}/inbox/stats", headers=self._headers())
+        resp.raise_for_status()
+        return dict(resp.json())
 
     async def list_items(
         self,
@@ -53,6 +74,9 @@ class InboxClient:
         agent: str = "all",
         agent_exact: bool = False,
         platform: str = "all",
+        q: str = "",
+        starred_only: bool = False,
+        collection: str = "",
         limit: int = 20,
     ) -> list[dict[str, Any]]:
         self._require_configured()
@@ -65,25 +89,31 @@ class InboxClient:
             params["agent_exact"] = "true"
         if platform and platform != "all":
             params["platform"] = platform
+        if q.strip():
+            params["q"] = q.strip()
+        if starred_only:
+            params["starred"] = "true"
+        if collection.strip() and collection.strip().lower() != "all":
+            params["collection"] = collection.strip()
 
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            resp = await client.get(
-                f"{self.base_url}/inbox",
-                headers=self._headers(),
-                params=params,
-            )
-            resp.raise_for_status()
-            return list(resp.json().get("items", []))
+        client = self._get_client()
+        resp = await client.get(
+            f"{self.base_url}/inbox",
+            headers=self._headers(),
+            params=params,
+        )
+        resp.raise_for_status()
+        return list(resp.json().get("items", []))
 
     async def get_item(self, inbox_id: str) -> dict[str, Any]:
         self._require_configured()
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            resp = await client.get(
-                f"{self.base_url}/inbox/{inbox_id}",
-                headers=self._headers(),
-            )
-            resp.raise_for_status()
-            return dict(resp.json()["item"])
+        client = self._get_client()
+        resp = await client.get(
+            f"{self.base_url}/inbox/{inbox_id}",
+            headers=self._headers(),
+        )
+        resp.raise_for_status()
+        return dict(resp.json()["item"])
 
     async def push_item(
         self,
@@ -92,23 +122,27 @@ class InboxClient:
         note: str = "",
         target_agent: str = "all",
         intent: str = "apply",
+        collection: str = "",
+        starred: bool = False,
         source: str = "mcp",
     ) -> dict[str, Any]:
         self._require_configured()
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            resp = await client.post(
-                f"{self.base_url}/inbox",
-                headers=self._headers(),
-                json={
-                    "url": url,
-                    "note": note,
-                    "target_agent": target_agent,
-                    "intent": intent,
-                    "source": source,
-                },
-            )
-            resp.raise_for_status()
-            return dict(resp.json()["item"])
+        client = self._get_client()
+        resp = await client.post(
+            f"{self.base_url}/inbox",
+            headers=self._headers(),
+            json={
+                "url": url,
+                "note": note,
+                "target_agent": target_agent,
+                "intent": intent,
+                "collection": collection,
+                "starred": starred,
+                "source": source,
+            },
+        )
+        resp.raise_for_status()
+        return dict(resp.json()["item"])
 
     async def update_item(
         self,
@@ -118,7 +152,12 @@ class InboxClient:
         target_agent: str | None = None,
         intent: str | None = None,
         summary: str | None = None,
+        key_points: str | None = None,
+        project_applicability: str | None = None,
         tags: str | None = None,
+        collection: str | None = None,
+        starred: bool | None = None,
+        extracted_resources: dict[str, list[str]] | None = None,
         uploader: str | None = None,
         caption: str | None = None,
     ) -> dict[str, Any]:
@@ -132,28 +171,38 @@ class InboxClient:
             payload["intent"] = intent
         if summary is not None:
             payload["summary"] = summary
+        if key_points is not None:
+            payload["key_points"] = key_points
+        if project_applicability is not None:
+            payload["project_applicability"] = project_applicability
         if tags is not None:
             payload["tags"] = tags
+        if collection is not None:
+            payload["collection"] = collection
+        if starred is not None:
+            payload["starred"] = starred
+        if extracted_resources is not None:
+            payload["extracted_resources"] = extracted_resources
         if uploader is not None:
             payload["uploader"] = uploader
         if caption is not None:
             payload["caption"] = caption
 
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            resp = await client.patch(
-                f"{self.base_url}/inbox/{inbox_id}",
-                headers=self._headers(),
-                json=payload,
-            )
-            resp.raise_for_status()
-            return dict(resp.json()["item"])
+        client = self._get_client()
+        resp = await client.patch(
+            f"{self.base_url}/inbox/{inbox_id}",
+            headers=self._headers(),
+            json=payload,
+        )
+        resp.raise_for_status()
+        return dict(resp.json()["item"])
 
     async def delete_item(self, inbox_id: str) -> bool:
         self._require_configured()
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            resp = await client.delete(
-                f"{self.base_url}/inbox/{inbox_id}",
-                headers=self._headers(),
-            )
-            resp.raise_for_status()
-            return bool(resp.json().get("deleted", False))
+        client = self._get_client()
+        resp = await client.delete(
+            f"{self.base_url}/inbox/{inbox_id}",
+            headers=self._headers(),
+        )
+        resp.raise_for_status()
+        return bool(resp.json().get("deleted", False))

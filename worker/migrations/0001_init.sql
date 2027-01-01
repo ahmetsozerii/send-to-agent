@@ -11,7 +11,12 @@ CREATE TABLE IF NOT EXISTS inbox_items (
 	uploader TEXT NOT NULL DEFAULT '',
 	caption TEXT NOT NULL DEFAULT '',
 	summary TEXT NOT NULL DEFAULT '',
+	key_points TEXT NOT NULL DEFAULT '',
+	project_applicability TEXT NOT NULL DEFAULT '',
+	extracted_resources TEXT NOT NULL DEFAULT '{}',
 	tags TEXT NOT NULL DEFAULT '',
+	starred INTEGER NOT NULL DEFAULT 0,
+	collection TEXT NOT NULL DEFAULT '',
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );

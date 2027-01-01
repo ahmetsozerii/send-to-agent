@@ -199,17 +199,209 @@ describe("send-to-agent-inbox worker", () => {
 			body: JSON.stringify({
 				status: "processed",
 				summary: "Applied to project",
+				key_points: "- Point A\n- Point B",
+				project_applicability: "Useful in worker/src/index.ts",
 				tags: "ai, workflow",
 			}),
 		});
 		expect(patchRes.status).toBe(200);
-		const patched = await patchRes.json<{ item: InboxItem }>();
+		const patched = await patchRes.json<{
+			item: InboxItem & { key_points: string; project_applicability: string };
+		}>();
 		expect(patched.item.status).toBe("processed");
+		expect(patched.item.key_points).toContain("Point A");
+		expect(patched.item.project_applicability).toContain("worker/src/index.ts");
 
 		const delRes = await exports.default.fetch(`https://example.com/inbox/${first.item.id}`, {
 			method: "DELETE",
 			headers: AUTH_HEADER,
 		});
 		expect(delRes.status).toBe(200);
+	});
+
+	it("supports expanded platforms, /inbox/stats, search (?q=), and hardened CSP headers", async () => {
+		const dashRes = await exports.default.fetch("https://example.com/");
+		expect(dashRes.headers.get("Content-Security-Policy")).toContain("script-src 'nonce-");
+		expect(dashRes.headers.get("X-Frame-Options")).toBe("DENY");
+		expect(dashRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
+		const dashHtml = await dashRes.text();
+		expect(dashHtml).toContain("digestBtn");
+		expect(dashHtml).toContain("searchInput");
+
+		const sharePayload = [
+			{
+				url: "https://www.instagram.com/share/reel/Share999/?igsh=abc.",
+				expectedPlatform: "instagram",
+				expectedId: "Share999",
+				agent: "antigravity",
+				note: "Instagram share reel trick",
+			},
+			{
+				url: "https://www.threads.com/@ai_dev/post/ThCode123?xmt=1",
+				expectedPlatform: "threads",
+				expectedId: "ThCode123",
+				agent: "codex",
+				note: "Threads prompt pattern",
+			},
+			{
+				url: "https://www.reddit.com/r/LocalLLaMA/comments/1abc999/whisper_speed/?utm_source=share",
+				expectedPlatform: "reddit",
+				expectedId: "1abc999",
+				agent: "claude",
+				note: "Whisper optimization thread",
+			},
+			{
+				url: "https://www.youtube.com/live/LiveVid9999",
+				expectedPlatform: "youtube",
+				expectedId: "LiveVid9999",
+				agent: "all",
+				note: "Cloudflare D1 live demo",
+			},
+		];
+
+		const beforeStatsRes = await exports.default.fetch("https://example.com/inbox/stats", {
+			headers: AUTH_HEADER,
+		});
+		expect(beforeStatsRes.status).toBe(200);
+		const beforeStats = await beforeStatsRes.json<{ total: number; unread: number }>();
+
+		for (const entry of sharePayload) {
+			const res = await exports.default.fetch("https://example.com/inbox", {
+				method: "POST",
+				headers: { ...AUTH_HEADER, "Content-Type": "application/json" },
+				body: JSON.stringify({
+					url: entry.url,
+					target_agent: entry.agent,
+					note: entry.note,
+				}),
+			});
+			expect(res.status).toBe(201);
+			const body = await res.json<{ item: InboxItem }>();
+			expect(body.item.platform).toBe(entry.expectedPlatform);
+			expect(body.item.media_id).toBe(entry.expectedId);
+		}
+
+		// Stats endpoint returns exact deltas
+		const statsRes = await exports.default.fetch("https://example.com/inbox/stats", {
+			headers: AUTH_HEADER,
+		});
+		expect(statsRes.status).toBe(200);
+		const stats = await statsRes.json<{
+			total: number;
+			unread: number;
+			by_platform: Record<string, number>;
+		}>();
+		expect(stats.total).toBe(beforeStats.total + 4);
+		expect(stats.unread).toBe(beforeStats.unread + 4);
+		expect(stats.by_platform.threads).toBe(1);
+		expect(stats.by_platform.reddit).toBe(1);
+
+		// Search endpoint (?q=) matches notes/tags/summaries
+		const searchRes = await exports.default.fetch("https://example.com/inbox?q=whisper", {
+			headers: AUTH_HEADER,
+		});
+		expect(searchRes.status).toBe(200);
+		const searchBody = await searchRes.json<{ count: number; items: Array<InboxItem> }>();
+		expect(searchBody.count).toBe(1);
+		expect(searchBody.items[0].platform).toBe("reddit");
+	});
+
+	it("supports GitHub repos, web articles, stars, collections, extracted_resources, and /share chips", async () => {
+		const shareRes = await exports.default.fetch(
+			"https://example.com/share?url=https://github.com/modelcontextprotocol/python-sdk",
+		);
+		expect(shareRes.status).toBe(200);
+		expect(shareRes.headers.get("Content-Security-Policy")).toContain("script-src 'nonce-");
+		const shareHtml = await shareRes.text();
+		expect(shareHtml).toContain("quickChips");
+		expect(shareHtml).toContain("collectionInput");
+
+		const ghRes = await exports.default.fetch("https://example.com/inbox", {
+			method: "POST",
+			headers: { ...AUTH_HEADER, "Content-Type": "application/json" },
+			body: JSON.stringify({
+				url: "https://github.com/modelcontextprotocol/python-sdk?tab=readme-ov-file",
+				target_agent: "antigravity",
+				intent: "skill",
+				collection: "ai-skills",
+				starred: true,
+				note: "Skill olarak kur",
+			}),
+		});
+		expect(ghRes.status).toBe(201);
+		const gh = await ghRes.json<{
+			item: InboxItem & { starred: number; collection: string };
+		}>();
+		expect(gh.item.platform).toBe("github");
+		expect(gh.item.media_id).toBe("modelcontextprotocol_python-sdk");
+		expect(gh.item.starred).toBe(1);
+		expect(gh.item.collection).toBe("ai-skills");
+
+		const artRes = await exports.default.fetch("https://example.com/inbox", {
+			method: "POST",
+			headers: { ...AUTH_HEADER, "Content-Type": "application/json" },
+			body: JSON.stringify({
+				url: "https://developers.cloudflare.com/d1/best-practices/",
+				target_agent: "codex",
+				collection: "backend",
+				note: "D1 best practices",
+			}),
+		});
+		expect(artRes.status).toBe(201);
+		const art = await artRes.json<{
+			item: InboxItem & { starred: number; collection: string };
+		}>();
+		expect(art.item.platform).toBe("article");
+		expect(art.item.collection).toBe("backend");
+		expect(art.item.starred).toBe(0);
+
+		const patchRes = await exports.default.fetch(`https://example.com/inbox/${art.item.id}`, {
+			method: "PATCH",
+			headers: { ...AUTH_HEADER, "Content-Type": "application/json" },
+			body: JSON.stringify({
+				starred: true,
+				collection: "ai-skills",
+				extracted_resources: {
+					repos: ["https://github.com/modelcontextprotocol/python-sdk"],
+					packages: ["httpx"],
+					commands: ["uv add httpx"],
+				},
+			}),
+		});
+		expect(patchRes.status).toBe(200);
+		const patched = await patchRes.json<{
+			item: InboxItem & {
+				starred: number;
+				collection: string;
+				extracted_resources: string;
+			};
+		}>();
+		expect(patched.item.starred).toBe(1);
+		expect(patched.item.collection).toBe("ai-skills");
+		expect(JSON.parse(patched.item.extracted_resources)).toMatchObject({
+			repos: ["https://github.com/modelcontextprotocol/python-sdk"],
+			packages: ["httpx"],
+		});
+
+		const filteredRes = await exports.default.fetch(
+			"https://example.com/inbox?starred=true&collection=ai-skills",
+			{ headers: AUTH_HEADER },
+		);
+		expect(filteredRes.status).toBe(200);
+		const filtered = await filteredRes.json<{ count: number; items: Array<InboxItem> }>();
+		expect(filtered.count).toBe(2);
+
+		const statsRes = await exports.default.fetch("https://example.com/inbox/stats", {
+			headers: AUTH_HEADER,
+		});
+		const stats = await statsRes.json<{
+			starred: number;
+			by_collection: Record<string, number>;
+			by_platform: Record<string, number>;
+		}>();
+		expect(stats.starred).toBeGreaterThanOrEqual(2);
+		expect(stats.by_collection["ai-skills"]).toBe(2);
+		expect(stats.by_platform.github).toBeGreaterThanOrEqual(1);
+		expect(stats.by_platform.article).toBeGreaterThanOrEqual(1);
 	});
 });

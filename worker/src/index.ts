@@ -10,22 +10,49 @@ import {
 const MAX_BODY_BYTES = 32 * 1024;
 const VALID_STATUSES = new Set(["unread", "downloaded", "processed", "archived"]);
 const VALID_INTENTS = new Set(["apply", "learn", "skill", "idea"]);
+const SUPPORTED_PLATFORMS = [
+	"instagram",
+	"youtube",
+	"tiktok",
+	"x",
+	"linkedin",
+	"threads",
+	"reddit",
+	"github",
+	"article",
+] as const;
 
+const INSTAGRAM_SHARE_RE =
+	/https?:\/\/(?:www\.|m\.)?(?:instagram\.com|instagr\.am)\/share\/(?:(reel|p|tv)\/)?([A-Za-z0-9_-]+)\/?[^\s]*/i;
 const INSTAGRAM_RE =
 	/https?:\/\/(?:www\.|m\.)?(?:instagram\.com|instagr\.am)\/(?:(?:[\w.-]+\/)?(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+))\/?[^\s]*/i;
 const YOUTUBE_SHORTS_RE =
 	/https?:\/\/(?:www\.|m\.)?youtube\.com\/shorts\/([A-Za-z0-9_-]{6,20})[^\s]*/i;
 const YOUTUBE_WATCH_RE =
-	/https?:\/\/(?:www\.|m\.)?youtube\.com\/watch\?[^\s]*\bv=([A-Za-z0-9_-]{6,20})[^\s]*/i;
+	/https?:\/\/(?:www\.|m\.|music\.)?youtube\.com\/watch\?[^\s]*\bv=([A-Za-z0-9_-]{6,20})[^\s]*/i;
+const YOUTUBE_ALT_RE =
+	/https?:\/\/(?:www\.|m\.)?youtube\.com\/(?:live|embed)\/([A-Za-z0-9_-]{6,20})[^\s]*/i;
 const YOUTU_BE_RE = /https?:\/\/(?:www\.)?youtu\.be\/([A-Za-z0-9_-]{6,20})[^\s]*/i;
 const TIKTOK_FULL_RE =
 	/https?:\/\/(?:www\.|m\.)?tiktok\.com\/(?:@[\w.-]+\/(?:video|photo)\/|v\/)(\d+)[^\s]*/i;
-const TIKTOK_SHORT_RE = /https?:\/\/(?:vm|vt)\.tiktok\.com\/([A-Za-z0-9_-]+)\/?[^\s]*/i;
+const TIKTOK_SHORT_RE =
+	/https?:\/\/(?:(?:vm|vt)\.tiktok\.com|www\.tiktok\.com\/t|tiktok\.com\/t)\/([A-Za-z0-9_-]+)\/?[^\s]*/i;
 const X_STATUS_RE =
-	/https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/([A-Za-z0-9_]{1,30})\/status\/(\d+)[^\s]*/i;
+	/https?:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixupx\.com|fixvx\.com)\/([A-Za-z0-9_]{1,30})\/status\/(\d+)[^\s]*/i;
 const LINKEDIN_RE =
 	/https?:\/\/(?:www\.|m\.)?linkedin\.com\/(?:posts\/([^\s/?#]+)|feed\/update\/(urn:li:[^\s/?#]+))[^\s]*/i;
+const LINKEDIN_SHORT_RE = /https?:\/\/(?:www\.)?lnkd\.in\/([A-Za-z0-9_-]+)[^\s]*/i;
+const THREADS_RE =
+	/https?:\/\/(?:www\.|m\.)?threads\.(?:net|com)\/@([\w.-]+)\/post\/([A-Za-z0-9_-]+)\/?[^\s]*/i;
+const REDDIT_FULL_RE =
+	/https?:\/\/(?:www\.|old\.|m\.)?reddit\.com\/r\/([A-Za-z0-9_]+)\/(?:comments|s)\/([A-Za-z0-9_-]+)[^\s]*/i;
+const REDDIT_SHORT_RE = /https?:\/\/(?:www\.)?redd\.it\/([A-Za-z0-9_-]+)[^\s]*/i;
+const GITHUB_REPO_RE =
+	/https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)(?:[/?#][^\s]*)?/i;
 const GENERIC_HTTP_RE = /https?:\/\/[^\s<>"{}|\\^`[\]]+/i;
+const TRAILING_PUNCT_RE = /[.,;:!?)\]}>"']+$/;
+
+let schemaInitialized = false;
 
 interface InboxRow {
 	id: string;
@@ -40,9 +67,19 @@ interface InboxRow {
 	uploader: string;
 	caption: string;
 	summary: string;
+	key_points: string;
+	project_applicability: string;
+	extracted_resources: string;
 	tags: string;
+	starred: number;
+	collection: string;
 	created_at: string;
 	updated_at: string;
+}
+
+interface CountRow {
+	k: string;
+	c: number;
 }
 
 interface ParsedMediaLink {
@@ -61,11 +98,24 @@ class ResponseError extends Error {
 	}
 }
 
+function stripTrailingPunct(value: string): string {
+	return value.replace(TRAILING_PUNCT_RE, "");
+}
+
+function escapeLikePattern(value: string): string {
+	return value
+		.replaceAll("\\", String.raw`\\`)
+		.replaceAll("%", String.raw`\%`)
+		.replaceAll("_", String.raw`\_`);
+}
+
 function jsonResponse(data: unknown, status = 200): Response {
 	return Response.json(data, {
 		status,
 		headers: {
 			"Cache-Control": "no-store",
+			"X-Content-Type-Options": "nosniff",
+			"Cross-Origin-Resource-Policy": "same-origin",
 		},
 	});
 }
@@ -88,10 +138,26 @@ function normalizeIntent(raw: string): string {
 function extractMediaLink(raw: string): ParsedMediaLink | null {
 	const trimmed = raw.trim();
 
+	const igShare = INSTAGRAM_SHARE_RE.exec(trimmed);
+	if (igShare) {
+		const matched = igShare[0];
+		const kind = (igShare[1] ?? "").toLowerCase();
+		const code = stripTrailingPunct(igShare[2]);
+		const canonicalUrl = kind
+			? `https://www.instagram.com/share/${kind}/${code}/`
+			: `https://www.instagram.com/share/${code}/`;
+		return {
+			canonicalUrl,
+			platform: "instagram",
+			mediaId: code,
+			remainingText: trimmed.replace(matched, "").trim(),
+		};
+	}
+
 	const ig = INSTAGRAM_RE.exec(trimmed);
 	if (ig) {
 		const matched = ig[0];
-		const code = ig[1];
+		const code = stripTrailingPunct(ig[1]);
 		const lower = matched.toLowerCase();
 		const kind = lower.includes("/p/") ? "p" : lower.includes("/tv/") ? "tv" : "reel";
 		return {
@@ -104,37 +170,51 @@ function extractMediaLink(raw: string): ParsedMediaLink | null {
 
 	const ytShort = YOUTUBE_SHORTS_RE.exec(trimmed);
 	if (ytShort) {
+		const vid = stripTrailingPunct(ytShort[1]);
 		return {
-			canonicalUrl: `https://www.youtube.com/shorts/${ytShort[1]}`,
+			canonicalUrl: `https://www.youtube.com/shorts/${vid}`,
 			platform: "youtube",
-			mediaId: ytShort[1],
+			mediaId: vid,
 			remainingText: trimmed.replace(ytShort[0], "").trim(),
 		};
 	}
 
 	const ytWatch = YOUTUBE_WATCH_RE.exec(trimmed);
 	if (ytWatch) {
+		const vid = stripTrailingPunct(ytWatch[1]);
 		return {
-			canonicalUrl: `https://www.youtube.com/watch?v=${ytWatch[1]}`,
+			canonicalUrl: `https://www.youtube.com/watch?v=${vid}`,
 			platform: "youtube",
-			mediaId: ytWatch[1],
+			mediaId: vid,
 			remainingText: trimmed.replace(ytWatch[0], "").trim(),
+		};
+	}
+
+	const ytAlt = YOUTUBE_ALT_RE.exec(trimmed);
+	if (ytAlt) {
+		const vid = stripTrailingPunct(ytAlt[1]);
+		return {
+			canonicalUrl: `https://www.youtube.com/watch?v=${vid}`,
+			platform: "youtube",
+			mediaId: vid,
+			remainingText: trimmed.replace(ytAlt[0], "").trim(),
 		};
 	}
 
 	const ytShortLink = YOUTU_BE_RE.exec(trimmed);
 	if (ytShortLink) {
+		const vid = stripTrailingPunct(ytShortLink[1]);
 		return {
-			canonicalUrl: `https://www.youtube.com/watch?v=${ytShortLink[1]}`,
+			canonicalUrl: `https://www.youtube.com/watch?v=${vid}`,
 			platform: "youtube",
-			mediaId: ytShortLink[1],
+			mediaId: vid,
 			remainingText: trimmed.replace(ytShortLink[0], "").trim(),
 		};
 	}
 
 	const ttFull = TIKTOK_FULL_RE.exec(trimmed);
 	if (ttFull) {
-		const clean = ttFull[0].split("?")[0];
+		const clean = stripTrailingPunct(ttFull[0].split("?")[0]);
 		return {
 			canonicalUrl: clean,
 			platform: "tiktok",
@@ -145,11 +225,11 @@ function extractMediaLink(raw: string): ParsedMediaLink | null {
 
 	const ttShort = TIKTOK_SHORT_RE.exec(trimmed);
 	if (ttShort) {
-		const clean = ttShort[0].split("?")[0];
+		const clean = stripTrailingPunct(ttShort[0].split("?")[0]);
 		return {
 			canonicalUrl: clean,
 			platform: "tiktok",
-			mediaId: ttShort[1],
+			mediaId: stripTrailingPunct(ttShort[1]),
 			remainingText: trimmed.replace(ttShort[0], "").trim(),
 		};
 	}
@@ -166,20 +246,91 @@ function extractMediaLink(raw: string): ParsedMediaLink | null {
 
 	const liMatch = LINKEDIN_RE.exec(trimmed);
 	if (liMatch) {
-		const clean = liMatch[0].split("?")[0];
+		const clean = stripTrailingPunct(liMatch[0].split("?")[0]);
+		const rawId = liMatch[1] ?? liMatch[2] ?? null;
 		return {
 			canonicalUrl: clean,
 			platform: "linkedin",
-			mediaId: liMatch[1] ?? liMatch[2] ?? null,
+			mediaId: rawId ? stripTrailingPunct(rawId) : null,
 			remainingText: trimmed.replace(liMatch[0], "").trim(),
 		};
 	}
 
+	const liShort = LINKEDIN_SHORT_RE.exec(trimmed);
+	if (liShort) {
+		const code = stripTrailingPunct(liShort[1]);
+		return {
+			canonicalUrl: `https://lnkd.in/${code}`,
+			platform: "linkedin",
+			mediaId: code,
+			remainingText: trimmed.replace(liShort[0], "").trim(),
+		};
+	}
+
+	const threadsMatch = THREADS_RE.exec(trimmed);
+	if (threadsMatch) {
+		const user = threadsMatch[1];
+		const code = stripTrailingPunct(threadsMatch[2]);
+		return {
+			canonicalUrl: `https://www.threads.net/@${user}/post/${code}`,
+			platform: "threads",
+			mediaId: code,
+			remainingText: trimmed.replace(threadsMatch[0], "").trim(),
+		};
+	}
+
+	const redditFull = REDDIT_FULL_RE.exec(trimmed);
+	if (redditFull) {
+		const clean = stripTrailingPunct(redditFull[0].split("?")[0]);
+		return {
+			canonicalUrl: clean,
+			platform: "reddit",
+			mediaId: stripTrailingPunct(redditFull[2]),
+			remainingText: trimmed.replace(redditFull[0], "").trim(),
+		};
+	}
+
+	const redditShort = REDDIT_SHORT_RE.exec(trimmed);
+	if (redditShort) {
+		const rid = stripTrailingPunct(redditShort[1]);
+		return {
+			canonicalUrl: `https://redd.it/${rid}`,
+			platform: "reddit",
+			mediaId: rid,
+			remainingText: trimmed.replace(redditShort[0], "").trim(),
+		};
+	}
+
+	const ghMatch = GITHUB_REPO_RE.exec(trimmed);
+	if (ghMatch) {
+		const owner = stripTrailingPunct(ghMatch[1]);
+		const repo = stripTrailingPunct(ghMatch[2]).replace(/\.git$/i, "");
+		const ignored = new Set([
+			"topics",
+			"search",
+			"explore",
+			"settings",
+			"orgs",
+			"features",
+			"marketplace",
+			"sponsors",
+		]);
+		if (!ignored.has(owner.toLowerCase())) {
+			return {
+				canonicalUrl: `https://github.com/${owner}/${repo}`,
+				platform: "github",
+				mediaId: `${owner}_${repo}`,
+				remainingText: trimmed.replace(ghMatch[0], "").trim(),
+			};
+		}
+	}
+
 	const generic = GENERIC_HTTP_RE.exec(trimmed);
 	if (generic) {
+		const clean = stripTrailingPunct(generic[0]);
 		return {
-			canonicalUrl: generic[0],
-			platform: "other",
+			canonicalUrl: clean,
+			platform: "article",
 			mediaId: null,
 			remainingText: trimmed.replace(generic[0], "").trim(),
 		};
@@ -212,7 +363,10 @@ async function verifyBearerToken(request: Request, expectedToken: string): Promi
 	return crypto.subtle.timingSafeEqual(providedHash, expectedHash);
 }
 
-async function ensureSchema(db: D1Database): Promise<void> {
+async function ensureSchema(db: D1Database, force = false): Promise<void> {
+	if (schemaInitialized && !force) {
+		return;
+	}
 	await db.batch([
 		db.prepare(`
 			CREATE TABLE IF NOT EXISTS inbox_items (
@@ -228,7 +382,12 @@ async function ensureSchema(db: D1Database): Promise<void> {
 				uploader TEXT NOT NULL DEFAULT '',
 				caption TEXT NOT NULL DEFAULT '',
 				summary TEXT NOT NULL DEFAULT '',
+				key_points TEXT NOT NULL DEFAULT '',
+				project_applicability TEXT NOT NULL DEFAULT '',
+				extracted_resources TEXT NOT NULL DEFAULT '{}',
 				tags TEXT NOT NULL DEFAULT '',
+				starred INTEGER NOT NULL DEFAULT 0,
+				collection TEXT NOT NULL DEFAULT '',
 				created_at TEXT NOT NULL,
 				updated_at TEXT NOT NULL
 			)
@@ -240,6 +399,57 @@ async function ensureSchema(db: D1Database): Promise<void> {
 			"CREATE INDEX IF NOT EXISTS idx_inbox_platform_media ON inbox_items (platform, media_id)",
 		),
 	]);
+	const info = await db.prepare("PRAGMA table_info(inbox_items)").all<{ name: string }>();
+	const colNames = new Set(info.results.map((r) => r.name));
+	const alters: Array<D1PreparedStatement> = [];
+	if (!colNames.has("key_points")) {
+		alters.push(
+			db.prepare("ALTER TABLE inbox_items ADD COLUMN key_points TEXT NOT NULL DEFAULT ''"),
+		);
+	}
+	if (!colNames.has("project_applicability")) {
+		alters.push(
+			db.prepare(
+				"ALTER TABLE inbox_items ADD COLUMN project_applicability TEXT NOT NULL DEFAULT ''",
+			),
+		);
+	}
+	if (!colNames.has("extracted_resources")) {
+		alters.push(
+			db.prepare(
+				"ALTER TABLE inbox_items ADD COLUMN extracted_resources TEXT NOT NULL DEFAULT '{}'",
+			),
+		);
+	}
+	if (!colNames.has("starred")) {
+		alters.push(
+			db.prepare("ALTER TABLE inbox_items ADD COLUMN starred INTEGER NOT NULL DEFAULT 0"),
+		);
+	}
+	if (!colNames.has("collection")) {
+		alters.push(
+			db.prepare("ALTER TABLE inbox_items ADD COLUMN collection TEXT NOT NULL DEFAULT ''"),
+		);
+	}
+	if (alters.length > 0) {
+		await db.batch(alters);
+	}
+	schemaInitialized = true;
+}
+
+async function runWithSchema<T>(db: D1Database, fn: () => Promise<T>): Promise<T> {
+	await ensureSchema(db);
+	try {
+		return await fn();
+	} catch (error) {
+		const msg = error instanceof Error ? error.message : String(error);
+		if (msg.toLowerCase().includes("no such table")) {
+			schemaInitialized = false;
+			await ensureSchema(db, true);
+			return await fn();
+		}
+		throw error;
+	}
 }
 
 function parseJsonObject(bodyText: string): object {
@@ -261,6 +471,35 @@ function getStringField(obj: object, key: string): string | undefined {
 	}
 	const descriptor = Object.getOwnPropertyDescriptor(obj, key);
 	return typeof descriptor?.value === "string" ? descriptor.value : undefined;
+}
+
+function getBooleanField(obj: object, key: string): boolean | undefined {
+	if (!Object.hasOwn(obj, key)) {
+		return undefined;
+	}
+	const descriptor = Object.getOwnPropertyDescriptor(obj, key);
+	if (typeof descriptor?.value === "boolean") {
+		return descriptor.value;
+	}
+	if (typeof descriptor?.value === "number") {
+		return descriptor.value !== 0;
+	}
+	return undefined;
+}
+
+function getObjectJsonField(obj: object, key: string, maxChars: number): string | undefined {
+	if (!Object.hasOwn(obj, key)) {
+		return undefined;
+	}
+	const descriptor = Object.getOwnPropertyDescriptor(obj, key);
+	const val: unknown = descriptor?.value;
+	if (typeof val === "string") {
+		return val.slice(0, maxChars);
+	}
+	if (typeof val === "object" && val !== null && !Array.isArray(val)) {
+		return JSON.stringify(val).slice(0, maxChars);
+	}
+	return undefined;
 }
 
 async function readBoundedText(request: Request): Promise<string> {
@@ -305,6 +544,8 @@ interface ParsedIngestPayload {
 	source: string;
 	targetAgent: string;
 	intent: string;
+	collection: string;
+	starred: boolean;
 }
 
 async function parseIngestPayload(request: Request, requestUrl: URL): Promise<ParsedIngestPayload> {
@@ -314,6 +555,8 @@ async function parseIngestPayload(request: Request, requestUrl: URL): Promise<Pa
 	const queryAgent =
 		requestUrl.searchParams.get("agent") ?? requestUrl.searchParams.get("target_agent") ?? "";
 	const queryIntent = requestUrl.searchParams.get("intent") ?? "";
+	const queryCollection = requestUrl.searchParams.get("collection") ?? "";
+	const queryStarred = requestUrl.searchParams.get("starred") === "true";
 
 	const contentType = (request.headers.get("Content-Type") ?? "").toLowerCase();
 	const bodyText = await readBoundedText(request);
@@ -328,6 +571,8 @@ async function parseIngestPayload(request: Request, requestUrl: URL): Promise<Pa
 				getStringField(parsed, "target_agent") ?? getStringField(parsed, "agent") ?? queryAgent,
 			),
 			intent: normalizeIntent(getStringField(parsed, "intent") ?? queryIntent),
+			collection: (getStringField(parsed, "collection") ?? queryCollection).trim().slice(0, 64),
+			starred: getBooleanField(parsed, "starred") ?? queryStarred,
 		};
 	}
 
@@ -339,6 +584,8 @@ async function parseIngestPayload(request: Request, requestUrl: URL): Promise<Pa
 			source: params.get("source") ?? (querySource || "phone"),
 			targetAgent: normalizeAgent(params.get("target_agent") ?? params.get("agent") ?? queryAgent),
 			intent: normalizeIntent(params.get("intent") ?? queryIntent),
+			collection: (params.get("collection") ?? queryCollection).trim().slice(0, 64),
+			starred: params.get("starred") === "true" || queryStarred,
 		};
 	}
 
@@ -348,6 +595,8 @@ async function parseIngestPayload(request: Request, requestUrl: URL): Promise<Pa
 		source: querySource || "phone",
 		targetAgent: normalizeAgent(queryAgent),
 		intent: normalizeIntent(queryIntent),
+		collection: queryCollection.trim().slice(0, 64),
+		starred: queryStarred,
 	};
 }
 
@@ -357,8 +606,8 @@ async function handleCreateInbox(request: Request, requestUrl: URL): Promise<Res
 	if (!parsedLink) {
 		return jsonResponse(
 			{
-				error: "Valid video or post URL not found in request",
-				supported_platforms: ["instagram", "youtube", "tiktok", "x", "linkedin"],
+				error: "Valid video, repo, or article URL not found in request",
+				supported_platforms: SUPPORTED_PLATFORMS,
 			},
 			400,
 		);
@@ -368,66 +617,131 @@ async function handleCreateInbox(request: Request, requestUrl: URL): Promise<Res
 	const source = (payload.source || "phone").slice(0, 64).trim();
 	const now = new Date().toISOString();
 
-	// Deduplicate if the same media item is already waiting unread for the same target_agent
-	if (parsedLink.mediaId) {
-		const existing = await env.DB.prepare(
-			`SELECT * FROM inbox_items
-			 WHERE platform = ? AND media_id = ? AND target_agent = ? AND status = 'unread'
-			 LIMIT 1`,
+	return await runWithSchema(env.DB, async () => {
+		// Deduplicate if the same media item is already waiting unread for the same target_agent
+		if (parsedLink.mediaId) {
+			const existing = await env.DB.prepare(
+				`SELECT * FROM inbox_items
+				 WHERE platform = ? AND media_id = ? AND target_agent = ? AND status = 'unread'
+				 LIMIT 1`,
+			)
+				.bind(parsedLink.platform, parsedLink.mediaId, payload.targetAgent)
+				.first<InboxRow>();
+
+			if (existing) {
+				const updatedNote = note || existing.note;
+				const updatedCollection = payload.collection || existing.collection;
+				const updatedStarred = payload.starred ? 1 : existing.starred;
+				const updated = await env.DB.prepare(
+					"UPDATE inbox_items SET note = ?, intent = ?, source = ?, collection = ?, starred = ?, updated_at = ? WHERE id = ? RETURNING *",
+				)
+					.bind(
+						updatedNote,
+						payload.intent,
+						source,
+						updatedCollection,
+						updatedStarred,
+						now,
+						existing.id,
+					)
+					.first<InboxRow>();
+				return jsonResponse({ ok: true, deduplicated: true, item: updated }, 200);
+			}
+		}
+
+		const id = crypto.randomUUID();
+		const created = await env.DB.prepare(
+			`INSERT INTO inbox_items (
+				id, url, platform, media_id, target_agent, intent, note, source, collection, starred, status, created_at, updated_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unread', ?, ?)
+			RETURNING *`,
 		)
-			.bind(parsedLink.platform, parsedLink.mediaId, payload.targetAgent)
+			.bind(
+				id,
+				parsedLink.canonicalUrl,
+				parsedLink.platform,
+				parsedLink.mediaId,
+				payload.targetAgent,
+				payload.intent,
+				note,
+				source,
+				payload.collection,
+				payload.starred ? 1 : 0,
+				now,
+				now,
+			)
 			.first<InboxRow>();
 
-		if (existing) {
-			const updatedNote = note || existing.note;
-			await env.DB.prepare(
-				"UPDATE inbox_items SET note = ?, intent = ?, source = ?, updated_at = ? WHERE id = ?",
-			)
-				.bind(updatedNote, payload.intent, source, now, existing.id)
-				.run();
-			const updated = await env.DB.prepare("SELECT * FROM inbox_items WHERE id = ?")
-				.bind(existing.id)
-				.first<InboxRow>();
-			return jsonResponse({ ok: true, deduplicated: true, item: updated }, 200);
+		console.log(
+			JSON.stringify({
+				message: "media_enqueued",
+				id,
+				platform: parsedLink.platform,
+				target_agent: payload.targetAgent,
+				intent: payload.intent,
+				source,
+			}),
+		);
+
+		return jsonResponse({ ok: true, deduplicated: false, item: created }, 201);
+	});
+}
+
+async function handleInboxStats(): Promise<Response> {
+	return await runWithSchema(env.DB, async () => {
+		const [statusRes, platformRes, agentRes, collectionRes, starredRes] =
+			await env.DB.batch<CountRow>([
+				env.DB.prepare("SELECT status AS k, COUNT(*) AS c FROM inbox_items GROUP BY status"),
+				env.DB.prepare("SELECT platform AS k, COUNT(*) AS c FROM inbox_items GROUP BY platform"),
+				env.DB.prepare(
+					"SELECT target_agent AS k, COUNT(*) AS c FROM inbox_items GROUP BY target_agent",
+				),
+				env.DB.prepare(
+					"SELECT collection AS k, COUNT(*) AS c FROM inbox_items WHERE TRIM(collection) != '' GROUP BY collection",
+				),
+				env.DB.prepare("SELECT 'starred' AS k, COUNT(*) AS c FROM inbox_items WHERE starred = 1"),
+			]);
+
+		const byStatus: Record<string, number> = {
+			unread: 0,
+			downloaded: 0,
+			processed: 0,
+			archived: 0,
+		};
+		let total = 0;
+		for (const row of statusRes.results) {
+			const count = Number(row.c) || 0;
+			byStatus[row.k] = count;
+			total += count;
 		}
-	}
 
-	const id = crypto.randomUUID();
-	await env.DB.prepare(
-		`INSERT INTO inbox_items (
-			id, url, platform, media_id, target_agent, intent, note, source, status, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'unread', ?, ?)`,
-	)
-		.bind(
-			id,
-			parsedLink.canonicalUrl,
-			parsedLink.platform,
-			parsedLink.mediaId,
-			payload.targetAgent,
-			payload.intent,
-			note,
-			source,
-			now,
-			now,
-		)
-		.run();
+		const byPlatform: Record<string, number> = {};
+		for (const row of platformRes.results) {
+			byPlatform[row.k] = Number(row.c) || 0;
+		}
 
-	const created = await env.DB.prepare("SELECT * FROM inbox_items WHERE id = ?")
-		.bind(id)
-		.first<InboxRow>();
+		const byAgent: Record<string, number> = {};
+		for (const row of agentRes.results) {
+			byAgent[row.k] = Number(row.c) || 0;
+		}
 
-	console.log(
-		JSON.stringify({
-			message: "media_enqueued",
-			id,
-			platform: parsedLink.platform,
-			target_agent: payload.targetAgent,
-			intent: payload.intent,
-			source,
-		}),
-	);
+		const byCollection: Record<string, number> = {};
+		for (const row of collectionRes.results) {
+			byCollection[row.k] = Number(row.c) || 0;
+		}
 
-	return jsonResponse({ ok: true, deduplicated: false, item: created }, 201);
+		const starredCount = Number(starredRes.results[0]?.c ?? 0);
+
+		return jsonResponse({
+			total,
+			unread: byStatus.unread ?? 0,
+			starred: starredCount,
+			by_status: byStatus,
+			by_platform: byPlatform,
+			by_agent: byAgent,
+			by_collection: byCollection,
+		});
+	});
 }
 
 async function handleListInbox(requestUrl: URL): Promise<Response> {
@@ -435,6 +749,9 @@ async function handleListInbox(requestUrl: URL): Promise<Response> {
 	const agentParam = (requestUrl.searchParams.get("agent") ?? "").trim().toLowerCase();
 	const agentExact = requestUrl.searchParams.get("agent_exact") === "true";
 	const platformParam = (requestUrl.searchParams.get("platform") ?? "").trim().toLowerCase();
+	const collectionParam = (requestUrl.searchParams.get("collection") ?? "").trim().slice(0, 64);
+	const starredParam = requestUrl.searchParams.get("starred") === "true";
+	const queryParam = (requestUrl.searchParams.get("q") ?? "").trim().slice(0, 120);
 	const limitRaw = Number(requestUrl.searchParams.get("limit") ?? "20");
 	const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(Math.trunc(limitRaw), 100)) : 20;
 
@@ -470,92 +787,144 @@ async function handleListInbox(requestUrl: URL): Promise<Response> {
 		params.push(platformParam);
 	}
 
+	if (starredParam) {
+		clauses.push("starred = 1");
+	}
+
+	if (collectionParam && collectionParam.toLowerCase() !== "all") {
+		clauses.push("LOWER(collection) = ?");
+		params.push(collectionParam.toLowerCase());
+	}
+
+	if (queryParam) {
+		const likePattern = `%${escapeLikePattern(queryParam.toLowerCase())}%`;
+		clauses.push(
+			`(LOWER(url) LIKE ? ESCAPE '\\' OR LOWER(note) LIKE ? ESCAPE '\\' OR LOWER(uploader) LIKE ? ESCAPE '\\' OR LOWER(caption) LIKE ? ESCAPE '\\' OR LOWER(summary) LIKE ? ESCAPE '\\' OR LOWER(key_points) LIKE ? ESCAPE '\\' OR LOWER(project_applicability) LIKE ? ESCAPE '\\' OR LOWER(tags) LIKE ? ESCAPE '\\' OR LOWER(collection) LIKE ? ESCAPE '\\')`,
+		);
+		params.push(
+			likePattern,
+			likePattern,
+			likePattern,
+			likePattern,
+			likePattern,
+			likePattern,
+			likePattern,
+			likePattern,
+			likePattern,
+		);
+	}
+
 	const whereClause = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
 	params.push(limit);
 
-	const result = await env.DB.prepare(
-		`SELECT * FROM inbox_items ${whereClause} ORDER BY created_at DESC LIMIT ?`,
-	)
-		.bind(...params)
-		.all<InboxRow>();
+	return await runWithSchema(env.DB, async () => {
+		const result = await env.DB.prepare(
+			`SELECT * FROM inbox_items ${whereClause} ORDER BY starred DESC, created_at DESC LIMIT ?`,
+		)
+			.bind(...params)
+			.all<InboxRow>();
 
-	return jsonResponse({
-		count: result.results.length,
-		items: result.results,
+		return jsonResponse({
+			count: result.results.length,
+			items: result.results,
+		});
 	});
 }
 
 async function handleGetInboxItem(id: string): Promise<Response> {
-	const item = await env.DB.prepare("SELECT * FROM inbox_items WHERE id = ?")
-		.bind(id)
-		.first<InboxRow>();
-	if (!item) {
-		return jsonResponse({ error: "Inbox item not found" }, 404);
-	}
-	return jsonResponse({ item });
+	return await runWithSchema(env.DB, async () => {
+		const item = await env.DB.prepare("SELECT * FROM inbox_items WHERE id = ?")
+			.bind(id)
+			.first<InboxRow>();
+		if (!item) {
+			return jsonResponse({ error: "Inbox item not found" }, 404);
+		}
+		return jsonResponse({ item });
+	});
 }
 
 async function handleUpdateInboxItem(id: string, request: Request): Promise<Response> {
-	const existing = await env.DB.prepare("SELECT * FROM inbox_items WHERE id = ?")
-		.bind(id)
-		.first<InboxRow>();
-	if (!existing) {
-		return jsonResponse({ error: "Inbox item not found" }, 404);
-	}
-
 	const bodyText = await readBoundedText(request);
 	const parsed = bodyText.trim() ? parseJsonObject(bodyText) : {};
 
-	const statusInput = getStringField(parsed, "status");
-	const nextStatus = statusInput !== undefined ? statusInput.trim().toLowerCase() : existing.status;
-	if (!VALID_STATUSES.has(nextStatus)) {
-		return jsonResponse({ error: `Invalid status '${nextStatus}'` }, 400);
-	}
+	return await runWithSchema(env.DB, async () => {
+		const existing = await env.DB.prepare("SELECT * FROM inbox_items WHERE id = ?")
+			.bind(id)
+			.first<InboxRow>();
+		if (!existing) {
+			return jsonResponse({ error: "Inbox item not found" }, 404);
+		}
 
-	const agentInput = getStringField(parsed, "target_agent") ?? getStringField(parsed, "agent");
-	const nextAgent = agentInput !== undefined ? normalizeAgent(agentInput) : existing.target_agent;
-	const intentInput = getStringField(parsed, "intent");
-	const nextIntent = intentInput !== undefined ? normalizeIntent(intentInput) : existing.intent;
-	const nextNote = (getStringField(parsed, "note") ?? existing.note).slice(0, 2000);
-	const nextUploader = (getStringField(parsed, "uploader") ?? existing.uploader).slice(0, 200);
-	const nextCaption = (getStringField(parsed, "caption") ?? existing.caption).slice(0, 4000);
-	const nextSummary = (getStringField(parsed, "summary") ?? existing.summary).slice(0, 4000);
-	const nextTags = (getStringField(parsed, "tags") ?? existing.tags).slice(0, 500);
-	const now = new Date().toISOString();
+		const statusInput = getStringField(parsed, "status");
+		const nextStatus =
+			statusInput !== undefined ? statusInput.trim().toLowerCase() : existing.status;
+		if (!VALID_STATUSES.has(nextStatus)) {
+			return jsonResponse({ error: `Invalid status '${nextStatus}'` }, 400);
+		}
 
-	await env.DB.prepare(
-		`UPDATE inbox_items
-		 SET status = ?, target_agent = ?, intent = ?, note = ?, uploader = ?, caption = ?, summary = ?, tags = ?, updated_at = ?
-		 WHERE id = ?`,
-	)
-		.bind(
-			nextStatus,
-			nextAgent,
-			nextIntent,
-			nextNote,
-			nextUploader,
-			nextCaption,
-			nextSummary,
-			nextTags,
-			now,
-			id,
+		const agentInput = getStringField(parsed, "target_agent") ?? getStringField(parsed, "agent");
+		const nextAgent = agentInput !== undefined ? normalizeAgent(agentInput) : existing.target_agent;
+		const intentInput = getStringField(parsed, "intent");
+		const nextIntent = intentInput !== undefined ? normalizeIntent(intentInput) : existing.intent;
+		const nextNote = (getStringField(parsed, "note") ?? existing.note).slice(0, 2000);
+		const nextUploader = (getStringField(parsed, "uploader") ?? existing.uploader).slice(0, 200);
+		const nextCaption = (getStringField(parsed, "caption") ?? existing.caption).slice(0, 4000);
+		const nextSummary = (getStringField(parsed, "summary") ?? existing.summary).slice(0, 4000);
+		const nextKeyPoints = (getStringField(parsed, "key_points") ?? existing.key_points).slice(
+			0,
+			4000,
+		);
+		const nextApplicability = (
+			getStringField(parsed, "project_applicability") ?? existing.project_applicability
+		).slice(0, 4000);
+		const nextResources =
+			getObjectJsonField(parsed, "extracted_resources", 8000) ?? existing.extracted_resources;
+		const nextTags = (getStringField(parsed, "tags") ?? existing.tags).slice(0, 500);
+		const starredInput = getBooleanField(parsed, "starred");
+		const nextStarred = starredInput !== undefined ? (starredInput ? 1 : 0) : existing.starred;
+		const collectionInput = getStringField(parsed, "collection");
+		const nextCollection =
+			collectionInput !== undefined ? collectionInput.trim().slice(0, 64) : existing.collection;
+		const now = new Date().toISOString();
+
+		const updated = await env.DB.prepare(
+			`UPDATE inbox_items
+			 SET status = ?, target_agent = ?, intent = ?, note = ?, uploader = ?, caption = ?, summary = ?, key_points = ?, project_applicability = ?, extracted_resources = ?, tags = ?, starred = ?, collection = ?, updated_at = ?
+			 WHERE id = ?
+			 RETURNING *`,
 		)
-		.run();
+			.bind(
+				nextStatus,
+				nextAgent,
+				nextIntent,
+				nextNote,
+				nextUploader,
+				nextCaption,
+				nextSummary,
+				nextKeyPoints,
+				nextApplicability,
+				nextResources,
+				nextTags,
+				nextStarred,
+				nextCollection,
+				now,
+				id,
+			)
+			.first<InboxRow>();
 
-	const updated = await env.DB.prepare("SELECT * FROM inbox_items WHERE id = ?")
-		.bind(id)
-		.first<InboxRow>();
-
-	return jsonResponse({ ok: true, item: updated });
+		return jsonResponse({ ok: true, item: updated });
+	});
 }
 
 async function handleDeleteInboxItem(id: string): Promise<Response> {
-	const res = await env.DB.prepare("DELETE FROM inbox_items WHERE id = ?").bind(id).run();
-	const deleted = (res.meta.changes ?? 0) > 0;
-	if (!deleted) {
-		return jsonResponse({ deleted: false, error: "Inbox item not found" }, 404);
-	}
-	return jsonResponse({ deleted: true, id });
+	return await runWithSchema(env.DB, async () => {
+		const res = await env.DB.prepare("DELETE FROM inbox_items WHERE id = ?").bind(id).run();
+		const deleted = (res.meta.changes ?? 0) > 0;
+		if (!deleted) {
+			return jsonResponse({ deleted: false, error: "Inbox item not found" }, 404);
+		}
+		return jsonResponse({ deleted: true, id });
+	});
 }
 
 export default {
@@ -586,7 +955,7 @@ export default {
 						ok: true,
 						service: "send-to-agent-inbox",
 						pwa_share_target: true,
-						supported_platforms: ["instagram", "youtube", "tiktok", "x", "linkedin"],
+						supported_platforms: SUPPORTED_PLATFORMS,
 						timestamp: new Date().toISOString(),
 					});
 				}
@@ -597,7 +966,12 @@ export default {
 				return jsonResponse({ error: "Unauthorized" }, 401);
 			}
 
-			await ensureSchema(env.DB);
+			if (url.pathname === "/inbox/stats" || url.pathname === "/inbox/stats/") {
+				if (request.method === "GET") {
+					return await handleInboxStats();
+				}
+				return jsonResponse({ error: "Method not allowed" }, 405);
+			}
 
 			if (url.pathname === "/inbox" || url.pathname === "/inbox/") {
 				if (request.method === "POST") {
