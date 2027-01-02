@@ -987,6 +987,47 @@ async def cleanup_media_files(
 
 
 @mcp.tool()
+async def purge_all_videos(
+    delete_records: bool = False,
+    include_cloud: bool = False,
+    dry_run: bool = True,
+) -> str:
+    """Clear ALL downloaded videos, keyframes, and cache files to reclaim disk space (optionally resetting records & cloud inbox).
+
+    Always call with dry_run=True first to preview how many files and MB will be freed, confirm with the user,
+    then call with dry_run=False to execute.
+
+    Args:
+        delete_records: When False (default), keeps SQLite summaries/notes while deleting all .mp4/.jpg media files.
+                        When True, also deletes all local SQLite records and runs VACUUM.
+        include_cloud: When True (and dry_run=False), also clears all items from the personal Cloudflare inbox.
+        dry_run: When True (default), previews without deleting anything. Pass dry_run=False to execute.
+    """
+    settings, db, inbox = _runtime()
+    local_res = db.purge_all_media(
+        videos_dir=settings.videos_dir,
+        frames_dir=settings.frames_dir,
+        delete_records=delete_records,
+        dry_run=dry_run,
+    )
+    payload: dict[str, Any] = {"local": local_res}
+    if include_cloud and inbox.is_configured:
+        if dry_run:
+            try:
+                cloud_stats = await inbox.get_stats()
+                payload["cloud_preview"] = {"would_delete_count": cloud_stats.get("total", 0)}
+            except Exception as exc:
+                payload["cloud_error"] = str(exc)
+        else:
+            try:
+                deleted_cloud = await inbox.clear_items()
+                payload["cloud_cleared"] = {"deleted_count": deleted_cloud}
+            except Exception as exc:
+                payload["cloud_error"] = str(exc)
+    return _json(payload)
+
+
+@mcp.tool()
 async def delete_saved_item(
     item_id: str,
     delete_files: bool = False,
@@ -1007,20 +1048,22 @@ async def export_knowledge_markdown(
     status: str = "",
     tag: str = "",
     include_transcript: bool = False,
+    overwrite: bool = False,
     limit: int = 200,
 ) -> str:
     """Export saved video analyses to a clean Obsidian/Notion-compatible Markdown digest.
 
     Args:
-        output_path: Optional destination file path (e.g. 'knowledge-digest.md'). If omitted, returns the Markdown text directly.
+        output_path: Optional destination .md/.markdown file path inside the data dir or workspace. If omitted, returns the Markdown text directly.
         platform: Filter by platform or 'all'.
         agent: Filter by target agent or 'all'.
         status: Optional status filter ('downloaded', 'processed', 'archived').
         tag: Optional tag substring filter.
         include_transcript: Include collapsible transcript blocks (default False).
+        overwrite: Allow overwriting an existing file (default False).
         limit: Max items to include (1-500).
     """
-    _, db, _ = _runtime()
+    settings, db, _ = _runtime()
     markdown = db.export_markdown(
         platform=platform,
         agent=agent,
@@ -1031,6 +1074,28 @@ async def export_knowledge_markdown(
     )
     if output_path.strip():
         target = Path(output_path).expanduser().resolve()
+        if target.suffix.lower() not in {".md", ".markdown"}:
+            return _json(
+                {
+                    "exported": False,
+                    "error": "output_path must end with .md or .markdown.",
+                }
+            )
+        allowed_roots = (settings.data_dir.resolve(), Path.cwd().resolve())
+        if not any(target.is_relative_to(root) for root in allowed_roots):
+            return _json(
+                {
+                    "exported": False,
+                    "error": "output_path must be inside your active workspace or ~/.send-to-agent.",
+                }
+            )
+        if target.exists() and not overwrite:
+            return _json(
+                {
+                    "exported": False,
+                    "error": f"File already exists: {target}. Pass overwrite=True to replace it.",
+                }
+            )
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(markdown, encoding="utf-8")
         return _json(
@@ -1050,10 +1115,10 @@ async def export_android_shortcut(
     mode: str = "picker",
     agents: str = "all,antigravity,codex,claude,cursor",
 ) -> str:
-    """Generate a ready-to-import Android HTTP Shortcuts JSON file for the user's phone.
+    """Generate a ready-to-import Android HTTP Shortcuts JSON file inside ~/.send-to-agent (0600 permissions).
 
     Args:
-        output_path: Optional file path. Defaults to ~/.send-to-agent/ajanina-yolla-android.json (or EN).
+        output_path: Optional filename inside ~/.send-to-agent (path traversal outside data_dir is blocked).
         language: 'tr' ('Ajanına Yolla') or 'en' ('Send to Agent').
         mode: 'picker' (one shortcut with 1-tap agent chooser) or 'separate' (one shortcut per agent).
         agents: Comma-separated agent slugs to include.
@@ -1070,7 +1135,20 @@ async def export_android_shortcut(
         if language.lower().startswith("tr")
         else "send-to-agent-android.json"
     )
-    target = Path(output_path).expanduser() if output_path else (settings.data_dir / default_name)
+    data_root = settings.data_dir.expanduser().resolve()
+    if output_path.strip():
+        cand = Path(output_path).expanduser()
+        target = (cand if cand.is_absolute() else (data_root / cand)).resolve()
+        if not target.is_relative_to(data_root) or target.suffix.lower() != ".json":
+            return _json(
+                {
+                    "exported": False,
+                    "error": f"For secret safety, Android shortcut JSON must stay inside {data_root} and end with .json.",
+                }
+            )
+    else:
+        target = (data_root / default_name).resolve()
+
     agent_list = [a.strip() for a in agents.split(",") if a.strip()]
     written = write_android_import_file(
         target,

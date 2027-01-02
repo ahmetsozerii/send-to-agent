@@ -130,9 +130,51 @@ Telefonda **"Ajanına Yolla"** dediğinde açılan listeden hangisini seçersen 
 
 ---
 
-## Kaldırma (Uninstall)
+## Güncelleme (Eski Videoların ve Ayarların Korunur)
 
-İstediğin zaman `send-to-agent` skill dosyalarını ve lokal kurulumu tek komutla temizleyebilirsin (`--keep-data` / `-KeepData` ile SQLite bilgi bankası ve videolarını koruyabilir, `--dry-run` / `-DryRun` ile silinecekleri önceden görebilirsin):
+Daha önce eski bir sürüm kurduysan yeni sürüme tek komutla geçebilirsin. Güncelleme aracı önce **`knowledge.db`** ve **`.env`** dosyalarının yedeğini alır (`~/.send-to-agent/backups/`), eski sürüm çakışmalarını temizler, yeni veritabanı şemasına geçirir ve **eski attığın tüm videoları yeni sürümün içinde korur**:
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/upgrade.ps1 | iex
+```
+
+**macOS / Linux:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/upgrade.sh | bash
+```
+
+**Veya lokal CLI ile:**
+```bash
+uv run --directory ~/.send-to-agent/repo/mcp-server send-to-agent upgrade
+# Kişisel Cloudflare Worker'ını da (D1 verisi korunarak) güncellemek için --deploy-cloudflare ekle
+```
+
+---
+
+## Tüm Videoları Sil & Belleği / Diski Temizle
+
+İndirilen tüm `.mp4` / `.jpg` video dosyalarını temizleyip disk alanını anında boşaltmak (veya tüm video arşivini sıfırlamak) için:
+
+- **Doğrudan ajanına yaz:** *"Attığım tüm videoları temizle, önce ne kadar yer açılacağını göster"* (ajan önce `purge_all_videos(dry_run=True)` ile önizleme sunar, onaylayınca temizler).
+- **Terminal / CLI ile:**
+  ```bash
+  # Önizleme (silmeden kaç dosya ve kaç MB boşalacağını gösterir):
+  uv run --directory ~/.send-to-agent/repo/mcp-server send-to-agent clean --dry-run
+
+  # Tüm indirilen .mp4/.jpg video dosyalarını sil (özet ve notların korunur):
+  uv run --directory ~/.send-to-agent/repo/mcp-server send-to-agent clean
+
+  # Hem videoları hem SQLite kayıtlarını sil (VACUUM) + bulut gelen kutusunu da temizle:
+  uv run --directory ~/.send-to-agent/repo/mcp-server send-to-agent clean --all --cloud
+  ```
+- **Web Dashboard üzerinden:** Sağ üstteki **Tümünü Temizle** butonuna tıklayıp onaylayarak bulut gelen kutunu tek tıkla sıfırlayabilirsin.
+
+---
+
+## Tek Tıkla Tam Kaldırma (Full Uninstall)
+
+`send-to-agent` ile ilgili her şeyi (tüm ajanlardaki `SKILL.md` klasörleri, algılanan MCP ayarlarındaki `"send-to-agent"` bloğu `.bak` yedeğiyle birlikte, `~/.send-to-agent` klasörü ve açık onay verirsen **yalnızca** `send-to-agent-inbox` Worker + `send-to-agent-db` D1) tek komutla silebilirsin:
 
 **Windows (PowerShell):**
 ```powershell
@@ -146,10 +188,12 @@ curl -fsSL https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/uni
 
 **Veya lokal CLI ile:**
 ```bash
+uv run --directory ~/.send-to-agent/repo/mcp-server send-to-agent uninstall --dry-run
 uv run --directory ~/.send-to-agent/repo/mcp-server send-to-agent uninstall
+# Veritabanını ve videoları saklamak için --keep-data, Cloudflare kaynaklarını da silmek için --delete-cloudflare ekle
 ```
 
-> Opsiyonel Cloudflare gelen kutusunu kurduysan kaldırma aracı açık onayınla (`[e/H]`) **yalnızca** `send-to-agent-inbox` Worker'ını ve `send-to-agent-db` D1 veritabanını siler; hesabındaki diğer sitelere asla dokunmaz. Son olarak ajanının MCP ayarındaki `"send-to-agent"` bloğunu silebilir ve telefondaki **Ajanına Yolla** PWA uygulamasını normal uygulama gibi kaldırabilirsin.
+> **Cloudflare Güvenlik Garantisi:** Kaldırma ve güncelleme araçları hesabındaki diğer hiçbir siteye veya Worker'a dokunmaz.
 
 ---
 

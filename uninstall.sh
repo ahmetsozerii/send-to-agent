@@ -23,7 +23,10 @@ while [ "$#" -gt 0 ]; do
     --dry-run) DRY_RUN="yes" ;;
     --delete-cloudflare) DELETE_CLOUDFLARE="yes" ;;
     --yes|-y) ASSUME_YES="yes" ;;
-    --lang) shift; LANG_CODE="${1:-tr}" ;;
+    --lang)
+      if [ "$#" -lt 2 ]; then printf "Missing value for --lang\n" >&2; exit 1; fi
+      shift; LANG_CODE="$1"
+      ;;
     *)
       printf "Unknown option: %s\n" "$1" >&2
       exit 1
@@ -91,6 +94,11 @@ if [ -d "${INSTALL_BASE}" ]; then
         TARGETS+=("${sub}")
       fi
     done
+    for env_bak in "${INSTALL_BASE}"/backups/pre-upgrade-*/.env; do
+      if [ -f "${env_bak}" ]; then
+        TARGETS+=("${env_bak}")
+      fi
+    done
   else
     TARGETS+=("${INSTALL_BASE}")
   fi
@@ -148,20 +156,25 @@ if [ "${DELETE_CLOUDFLARE}" = "yes" ]; then
   fi
 fi
 
-for t in "${TARGETS[@]}"; do
-  rm -rf "${t}"
-  printf "  ✓ %s\n" "${t}"
-done
+# Automatically remove ONLY 'send-to-agent' from known agent MCP configs (creates .bak backups)
+if [ -d "${INSTALL_BASE}/repo/mcp-server" ] && command -v uv >/dev/null 2>&1; then
+  (cd "${INSTALL_BASE}/repo/mcp-server" && uv run --no-sync python -c "from pathlib import Path; from send_to_agent.lifecycle import remove_mcp_config_entries; r=remove_mcp_config_entries(Path.home()); [print('  ✓ MCP config cleaned:', p) for p in r['cleaned']]" 2>/dev/null || true)
+fi
+
+if [ "${#TARGETS[@]}" -gt 0 ]; then
+  for t in "${TARGETS[@]}"; do
+    rm -rf "${t}"
+    printf "  ✓ %s\n" "${t}"
+  done
+fi
 
 printf "\n==================================================\n"
-printf "  %s\n" "$(msg "Kaldirma tamamlandi!" "Uninstall complete!")"
+printf "  %s\n" "$(msg "Tam kaldirma tamamlandi!" "Full uninstall complete!")"
 printf "==================================================\n"
 if [ "${IS_TR}" = "yes" ]; then
-  printf "Son adimlar (istege bagli):\n"
-  printf "  1. Ajaninin MCP ayar dosyasindaki \"send-to-agent\" blogunu sil.\n"
-  printf "  2. Telefonda 'Ajanina Yolla' PWA yukluyse normal uygulama gibi kaldir.\n\n"
+  printf "Not: Ajan MCP ayarlarindaki 'send-to-agent' girdileri (.bak yedegiyle) otomatik temizlendi.\n"
+  printf "Telefonda 'Ajanina Yolla' PWA yukluyse normal uygulama gibi kaldirabilirsin.\n\n"
 else
-  printf "Final steps (optional):\n"
-  printf "  1. Remove the \"send-to-agent\" entry from your AI agent's MCP config file.\n"
-  printf "  2. If you installed the 'Send to Agent' PWA on your phone, uninstall it like any app.\n\n"
+  printf "Note: 'send-to-agent' entries were automatically cleaned from detected MCP configs (.bak backup saved).\n"
+  printf "If you installed the 'Send to Agent' PWA on your phone, uninstall it like any app.\n\n"
 fi

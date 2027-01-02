@@ -10,7 +10,7 @@ param(
     [switch]$DryRun,
     [switch]$DeleteCloudflare,
     [switch]$Yes,
-    [ValidateSet("tr", "en")]
+    [ValidateSet("", "tr", "en")]
     [string]$Lang = ""
 )
 
@@ -53,6 +53,12 @@ if (Test-Path $InstallBase) {
         foreach ($sub in @("repo", ".env", "ajanina-yolla-android.json", "send-to-agent-android.json")) {
             $full = Join-Path $InstallBase $sub
             if (Test-Path $full) { $Targets.Add($full) }
+        }
+        $BackupsRoot = Join-Path $InstallBase "backups"
+        if (Test-Path $BackupsRoot) {
+            Get-ChildItem -Path $BackupsRoot -Filter ".env" -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
+                $Targets.Add($_.FullName)
+            }
         }
     } else {
         $Targets.Add($InstallBase)
@@ -115,22 +121,33 @@ if ($ShouldDeleteCf) {
     }
 }
 
+# Automatically remove ONLY 'send-to-agent' from known agent MCP configs (creates .bak backups)
+$McpDir = Join-Path $InstallBase "repo\mcp-server"
+if ((Test-Path $McpDir) -and (Get-Command "uv" -ErrorAction SilentlyContinue)) {
+    Push-Location $McpDir
+    try {
+        & uv run --no-sync python -c "from pathlib import Path; from send_to_agent.lifecycle import remove_mcp_config_entries; r=remove_mcp_config_entries(Path.home()); [print('  [OK] MCP config cleaned:', p) for p in r['cleaned']]" 2>$null
+    } catch {} finally { Pop-Location }
+}
+
 foreach ($t in $Targets) {
-    Remove-Item -Path $t -Recurse -Force
-    Write-Host "  [OK] $t" -ForegroundColor Green
+    try {
+        Remove-Item -Path $t -Recurse -Force
+        Write-Host "  [OK] $t" -ForegroundColor Green
+    } catch {
+        Write-Host "  [WARN] $t : $($_.Exception.Message)" -ForegroundColor Yellow
+    }
 }
 
 Write-Host ""
 Write-Host "==================================================" -ForegroundColor Green
-Write-Host (Msg "  Kaldirma tamamlandi!" "  Uninstall complete!") -ForegroundColor Green
+Write-Host (Msg "  Tam kaldirma tamamlandi!" "  Full uninstall complete!") -ForegroundColor Green
 Write-Host "==================================================" -ForegroundColor Green
 if ($isTr) {
-    Write-Host "Son adimlar (istege bagli):"
-    Write-Host "  1. Ajaninin MCP ayar dosyasindaki ""send-to-agent"" blogunu sil."
-    Write-Host "  2. Telefonda 'Ajanina Yolla' PWA yukluyse normal uygulama gibi kaldir."
+    Write-Host "Not: Ajan MCP ayarlarindaki 'send-to-agent' girdileri (.bak yedegiyle) otomatik temizlendi."
+    Write-Host "Telefonda 'Ajanina Yolla' PWA yukluyse normal uygulama gibi kaldirabilirsin."
 } else {
-    Write-Host "Final steps (optional):"
-    Write-Host "  1. Remove the ""send-to-agent"" entry from your AI agent's MCP config file."
-    Write-Host "  2. If you installed the 'Send to Agent' PWA on your phone, uninstall it like any app."
+    Write-Host "Note: 'send-to-agent' entries were automatically cleaned from detected MCP configs (.bak backup saved)."
+    Write-Host "If you installed the 'Send to Agent' PWA on your phone, uninstall it like any app."
 }
 Write-Host ""

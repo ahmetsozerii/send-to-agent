@@ -43,11 +43,22 @@ def _dir_size_bytes(directory: Path | None) -> int:
     return total
 
 
-def _unlink_file(path_str: str) -> int:
+def _is_within_root(path: Path, allowed_root: Path | None) -> bool:
+    if allowed_root is None:
+        return True
+    try:
+        resolved = path.resolve()
+        root_resolved = allowed_root.resolve()
+        return resolved != root_resolved and resolved.is_relative_to(root_resolved)
+    except OSError:
+        return False
+
+
+def _unlink_file(path_str: str, allowed_root: Path | None = None) -> int:
     if not path_str:
         return 0
     path = Path(path_str)
-    if not path.is_file():
+    if not path.is_file() or not _is_within_root(path, allowed_root):
         return 0
     try:
         size = path.stat().st_size
@@ -659,20 +670,22 @@ class KnowledgeDatabase:
 
         freed_bytes = 0
         files_removed = 0
+        allowed_root = self.db_path.parent.resolve()
         if delete_files:
             for key in ("video_path", "thumbnail_path"):
-                removed = _unlink_file(str(existing.get(key) or ""))
+                removed = _unlink_file(str(existing.get(key) or ""), allowed_root=allowed_root)
                 if removed > 0:
                     freed_bytes += removed
                     files_removed += 1
             frame_dirs: set[Path] = set()
             for kf in existing.get("keyframes") or []:
                 kf_path = Path(str(kf))
-                removed = _unlink_file(str(kf_path))
+                removed = _unlink_file(str(kf_path), allowed_root=allowed_root)
                 if removed > 0:
                     freed_bytes += removed
                     files_removed += 1
-                    frame_dirs.add(kf_path.parent)
+                    if _is_within_root(kf_path.parent, allowed_root):
+                        frame_dirs.add(kf_path.parent)
             for fdir in frame_dirs:
                 try:
                     if fdir.is_dir() and not any(fdir.iterdir()):
@@ -699,6 +712,7 @@ class KnowledgeDatabase:
         dry_run: bool = False,
     ) -> dict[str, Any]:
         """Remove local video/thumbnail/keyframe files while preserving SQLite knowledge notes."""
+        allowed_root = self.db_path.parent.resolve()
         cutoff = (datetime.now(timezone.utc) - timedelta(days=max(0, older_than_days))).isoformat()
         clauses = ["updated_at <= ?"]
         params: list[Any] = [cutoff]
@@ -732,7 +746,7 @@ class KnowledgeDatabase:
                 item_files = 0
                 for p_str in candidate_paths:
                     p = Path(p_str)
-                    if not p.is_file():
+                    if not p.is_file() or not _is_within_root(p, allowed_root):
                         continue
                     try:
                         size = p.stat().st_size
@@ -740,7 +754,7 @@ class KnowledgeDatabase:
                         size = 0
                     if not dry_run:
                         p.unlink(missing_ok=True)
-                        if p.parent.name != "videos":
+                        if p.parent.name != "videos" and _is_within_root(p.parent, allowed_root):
                             frame_dirs.add(p.parent)
                     item_bytes += size
                     item_files += 1
@@ -775,6 +789,100 @@ class KnowledgeDatabase:
             "files_removed": files_removed,
             "freed_bytes": freed_bytes,
             "freed_mb": round(freed_bytes / (1024 * 1024), 2),
+        }
+
+    def purge_all_media(
+        self,
+        *,
+        videos_dir: Path | None = None,
+        frames_dir: Path | None = None,
+        delete_records: bool = False,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        """Delete ALL cached video/keyframe/subtitle files inside the data dir, optionally resetting SQLite records."""
+        allowed_root = self.db_path.parent.resolve()
+        home_resolved = Path.home().resolve()
+        if allowed_root == home_resolved or len(allowed_root.parts) <= 1:
+            raise ValueError(f"Refusing to purge media inside unsafe root directory: {allowed_root}")
+
+        candidate_files: set[Path] = set()
+        for folder in (videos_dir, frames_dir):
+            if folder is not None and folder.is_dir() and _is_within_root(folder, allowed_root):
+                for child in folder.rglob("*"):
+                    if child.is_file() and _is_within_root(child, allowed_root):
+                        candidate_files.add(child)
+
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, video_path, thumbnail_path, keyframes_json FROM media_items"
+            ).fetchall()
+            records_count = len(rows)
+            for row in rows:
+                for key in ("video_path", "thumbnail_path"):
+                    val = str(row[key] or "").strip()
+                    if val:
+                        p = Path(val)
+                        if p.is_file() and _is_within_root(p, allowed_root):
+                            candidate_files.add(p)
+                try:
+                    kfs = json.loads(row["keyframes_json"] or "[]")
+                except Exception:
+                    kfs = []
+                for kf in kfs:
+                    if kf:
+                        p = Path(str(kf))
+                        if p.is_file() and _is_within_root(p, allowed_root):
+                            candidate_files.add(p)
+
+            freed_bytes = 0
+            files_removed = 0
+            for file_path in sorted(candidate_files):
+                try:
+                    size = file_path.stat().st_size
+                except OSError:
+                    size = 0
+                if not dry_run:
+                    file_path.unlink(missing_ok=True)
+                freed_bytes += size
+                files_removed += 1
+
+            if not dry_run:
+                for folder in (videos_dir, frames_dir):
+                    if folder is not None and folder.is_dir() and _is_within_root(folder, allowed_root):
+                        for subdir in sorted(
+                            [d for d in folder.rglob("*") if d.is_dir()],
+                            key=lambda p: len(p.parts),
+                            reverse=True,
+                        ):
+                            try:
+                                if _is_within_root(subdir, allowed_root) and not any(subdir.iterdir()):
+                                    subdir.rmdir()
+                            except OSError:
+                                pass
+
+                if delete_records:
+                    conn.execute("DELETE FROM media_items")
+                else:
+                    conn.execute(
+                        "UPDATE media_items SET video_path = '', thumbnail_path = '', keyframes_json = '[]'"
+                    )
+
+        vacuumed = False
+        if not dry_run and delete_records:
+            # VACUUM must run outside an active transaction.
+            with sqlite3.connect(self.db_path, timeout=30.0, isolation_level=None) as vconn:
+                vconn.execute("VACUUM")
+            vacuumed = True
+
+        return {
+            "dry_run": dry_run,
+            "delete_records": delete_records,
+            "records_deleted": records_count if delete_records else 0,
+            "records_preserved": 0 if delete_records else records_count,
+            "files_removed": files_removed,
+            "freed_bytes": freed_bytes,
+            "freed_mb": round(freed_bytes / (1024 * 1024), 2),
+            "vacuumed": vacuumed,
         }
 
     def get_stats(

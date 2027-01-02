@@ -213,4 +213,11 @@ def write_android_import_file(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+    import os
+
+    if os.name != "nt":
+        try:
+            os.chmod(output_path, 0o600)
+        except OSError:
+            pass
     return output_path.resolve()

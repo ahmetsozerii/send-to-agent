@@ -2,9 +2,22 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
+from urllib.parse import quote
 
 import httpx
+
+_INBOX_ID_RE = re.compile(r"^[A-Za-z0-9-]+$")
+
+
+def _validate_inbox_id(inbox_id: str) -> str:
+    clean = inbox_id.strip()
+    if not clean or not _INBOX_ID_RE.match(clean):
+        raise ValueError(
+            f"Invalid inbox_id {inbox_id!r}: must match ^[A-Za-z0-9-]+$."
+        )
+    return quote(clean, safe="")
 
 
 class InboxNotConfiguredError(RuntimeError):
@@ -107,9 +120,10 @@ class InboxClient:
 
     async def get_item(self, inbox_id: str) -> dict[str, Any]:
         self._require_configured()
+        safe_id = _validate_inbox_id(inbox_id)
         client = self._get_client()
         resp = await client.get(
-            f"{self.base_url}/inbox/{inbox_id}",
+            f"{self.base_url}/inbox/{safe_id}",
             headers=self._headers(),
         )
         resp.raise_for_status()
@@ -162,6 +176,7 @@ class InboxClient:
         caption: str | None = None,
     ) -> dict[str, Any]:
         self._require_configured()
+        safe_id = _validate_inbox_id(inbox_id)
         payload: dict[str, Any] = {}
         if status is not None:
             payload["status"] = status
@@ -190,7 +205,7 @@ class InboxClient:
 
         client = self._get_client()
         resp = await client.patch(
-            f"{self.base_url}/inbox/{inbox_id}",
+            f"{self.base_url}/inbox/{safe_id}",
             headers=self._headers(),
             json=payload,
         )
@@ -199,10 +214,26 @@ class InboxClient:
 
     async def delete_item(self, inbox_id: str) -> bool:
         self._require_configured()
+        safe_id = _validate_inbox_id(inbox_id)
         client = self._get_client()
         resp = await client.delete(
-            f"{self.base_url}/inbox/{inbox_id}",
+            f"{self.base_url}/inbox/{safe_id}",
             headers=self._headers(),
         )
         resp.raise_for_status()
         return bool(resp.json().get("deleted", False))
+
+    async def clear_items(self, *, status: str = "") -> int:
+        """Delete all items (or items matching a status) from the personal cloud inbox."""
+        self._require_configured()
+        params: dict[str, str] = {"confirm": "true"}
+        if status and status != "all":
+            params["status"] = status.strip().lower()
+        client = self._get_client()
+        resp = await client.delete(
+            f"{self.base_url}/inbox",
+            headers=self._headers(),
+            params=params,
+        )
+        resp.raise_for_status()
+        return int(resp.json().get("deleted_count", 0))

@@ -158,16 +158,58 @@ When you share a link on your phone and pick **Claude Code**, only Claude sees i
 | `toggle_saved_star` / `set_saved_collection` | Stars/unstars or assigns a collection group locally and syncs to Cloudflare D1 |
 | `search_knowledge` / `list_saved_items` | Full-text FTS5 search and filtered listing across all archived items |
 | `get_knowledge_stats` | Local & cloud statistics (platforms, agents, top tags, disk storage usage) |
-| `cleanup_media_files` / `delete_saved_item` | Frees old `.mp4`/`.jpg` disk space (with `dry_run=True` preview) while preserving SQLite notes, or deletes an item |
+| `cleanup_media_files` / `purge_all_videos` / `delete_saved_item` | Frees old `.mp4`/`.jpg` files, purges **all** downloaded videos/cache (with `dry_run=True` preview, optional SQLite `VACUUM` & cloud clear), or deletes a single item |
 | `export_knowledge_markdown` | Exports your saved archive to an Obsidian/Notion-compatible Markdown digest |
 | `export_android_shortcut` | Exports a personalized Android HTTP Shortcuts `.json` file |
 | `mark_inbox_status` / `delete_inbox_item` | Updates status or permanently deletes an item in the cloud inbox |
 
 ---
 
-## Uninstall
+## Upgrade (Keeps All Your Old Videos & Settings)
 
-Remove all installed `send-to-agent` skills and local files anytime in 1 command (pass `--keep-data` / `-KeepData` to preserve your SQLite knowledge base and videos, or `--dry-run` / `-DryRun` to preview first):
+Already installed an older version? Upgrade cleanly in 1 command — your existing **`knowledge.db`**, **downloaded videos**, **notes**, and **`.env`** are automatically backed up (`~/.send-to-agent/backups/`) and migrated to the new schema without old version conflicts blocking you:
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/upgrade.ps1 | iex
+```
+
+**macOS / Linux:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/upgrade.sh | bash
+```
+
+**Or via local CLI:**
+```bash
+uv run --directory ~/.send-to-agent/repo/mcp-server send-to-agent upgrade
+# Add --deploy-cloudflare to also update your personal Cloudflare Worker (D1 data stays intact)
+```
+
+---
+
+## Clear All Videos & Reclaim Storage / Memory
+
+Want to wipe downloaded `.mp4`/`.jpg` cache files (or reset your entire local + cloud video list)?
+
+- **Ask your AI agent directly:** *"Clear all my downloaded videos and show how much space will be freed"* (runs `purge_all_videos(dry_run=True)` first, then executes after confirmation).
+- **Via CLI:**
+  ```bash
+  # Preview files & MB to be freed (safe dry-run):
+  uv run --directory ~/.send-to-agent/repo/mcp-server send-to-agent clean --dry-run
+
+  # Delete ALL downloaded .mp4/.jpg media files (keeps your text summaries & notes):
+  uv run --directory ~/.send-to-agent/repo/mcp-server send-to-agent clean
+
+  # Delete ALL media files + reset SQLite DB (VACUUM) + clear personal Cloudflare inbox:
+  uv run --directory ~/.send-to-agent/repo/mcp-server send-to-agent clean --all --cloud
+  ```
+- **From Web Dashboard:** Click **Clear Inbox** (with confirmation prompt) to empty your personal cloud inbox.
+
+---
+
+## 1-Click Full Uninstall
+
+Remove everything related to `send-to-agent` (all agent `SKILL.md` folders, `"send-to-agent"` entries in detected MCP configs with `.bak` backups, `~/.send-to-agent`, and optionally **only** your isolated `send-to-agent-inbox` Worker + `send-to-agent-db` D1) in 1 command:
 
 **Windows (PowerShell):**
 ```powershell
@@ -181,10 +223,12 @@ curl -fsSL https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/uni
 
 **Or via local CLI:**
 ```bash
+uv run --directory ~/.send-to-agent/repo/mcp-server send-to-agent uninstall --dry-run
 uv run --directory ~/.send-to-agent/repo/mcp-server send-to-agent uninstall
+# Pass --keep-data to keep your SQLite DB & videos, or --delete-cloudflare to also remove send-to-agent-inbox/db
 ```
 
-> If you also deployed the optional Cloudflare phone inbox, the uninstaller asks (`[y/N]`) whether to remove **only** `send-to-agent-inbox` and `send-to-agent-db` — it never touches any other Cloudflare Worker or site. Remove the `"send-to-agent"` entry from your agent's MCP config and uninstall the phone PWA like any normal app.
+> **Cloudflare Safety Guarantee:** Uninstall and upgrade scripts **never** touch any other Cloudflare Worker or site on your account.
 
 ---
 

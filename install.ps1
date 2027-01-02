@@ -66,8 +66,24 @@ if (-not (Get-Command "uv" -ErrorAction SilentlyContinue)) {
 New-Item -ItemType Directory -Force -Path $InstallBase | Out-Null
 
 if (Test-Path (Join-Path $RepoDir ".git")) {
-    Write-Host (Msg "[1/5] Mevcut repo guncelleniyor ($RepoDir)..." "[1/5] Updating existing repository at $RepoDir...") -ForegroundColor Green
-    git -C $RepoDir pull --ff-only
+    Write-Host (Msg "[1/5] Mevcut kurulum guvenle guncelleniyor (eski videolar ve .env korunur)..." "[1/5] Safely upgrading existing install (preserving videos & .env)...") -ForegroundColor Green
+    $legacyEnv = Join-Path $RepoDir ".env"
+    $targetEnv = Join-Path $InstallBase ".env"
+    if ((Test-Path $legacyEnv) -and -not (Test-Path $targetEnv)) { Copy-Item $legacyEnv $targetEnv -Force }
+    $dbPath = Join-Path $InstallBase "knowledge.db"
+    if ((Test-Path $dbPath) -or (Test-Path $targetEnv)) {
+        $backupDir = Join-Path $InstallBase ("backups\pre-upgrade-" + (Get-Date).ToUniversalTime().ToString("yyyyMMdd-HHmmss"))
+        New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+        if (Test-Path $dbPath) { Copy-Item $dbPath (Join-Path $backupDir "knowledge.db") -Force }
+        foreach ($side in @("knowledge.db-wal", "knowledge.db-shm")) {
+            $sidePath = Join-Path $InstallBase $side
+            if (Test-Path $sidePath) { Copy-Item $sidePath (Join-Path $backupDir $side) -Force }
+        }
+        if (Test-Path $targetEnv) { Copy-Item $targetEnv (Join-Path $backupDir ".env") -Force }
+    }
+    git -C $RepoDir fetch --depth 1 origin main
+    git -C $RepoDir reset --hard origin/main
+    git -C $RepoDir clean -fd -e ".env"
 } else {
     Write-Host (Msg "[1/5] send-to-agent indiriliyor ($RepoDir)..." "[1/5] Cloning send-to-agent into $RepoDir...") -ForegroundColor Green
     git clone --depth 1 $RepoUrl $RepoDir
@@ -75,13 +91,13 @@ if (Test-Path (Join-Path $RepoDir ".git")) {
 
 Write-Host ""
 Write-Host (Msg "Hangi yapay zeka ajanini kullaniyorsun?" "Which AI coding agent do you use?") -ForegroundColor Cyan
-Write-Host (Msg "  1) Antigravity (videoyu dogrudan izler — hafif kurulum)" "  1) Antigravity (native video — lightweight install)")
-Write-Host (Msg "  2) Codex (`$0 lokal Whisper ses transkripti ile)" "  2) Codex (includes `$0 local Whisper transcription)")
-Write-Host (Msg "  3) Claude Code / Claude Desktop (`$0 lokal Whisper ile)" "  3) Claude Code / Claude Desktop (includes `$0 local Whisper)")
-Write-Host (Msg "  4) Cursor (`$0 lokal Whisper ile)" "  4) Cursor (includes `$0 local Whisper)")
-Write-Host (Msg "  5) Birden fazla / Hepsi (`$0 lokal Whisper ile)" "  5) Multiple / All agents (includes `$0 local Whisper)")
-$agentPick = Read-Host (Msg "Secim [1-5, varsayilan: 5]" "Choose [1-5, default: 5]")
-if ([string]::IsNullOrWhiteSpace($agentPick)) { $agentPick = "5" }
+Write-Host (Msg "  1) Antigravity (videoyu dogrudan izler — hizli kurulum)" "  1) Antigravity (native video — fast install)")
+Write-Host (Msg "  2) Codex" "  2) Codex")
+Write-Host (Msg "  3) Claude Code / Claude Desktop" "  3) Claude Code / Claude Desktop")
+Write-Host (Msg "  4) Cursor" "  4) Cursor")
+Write-Host (Msg "  5) Birden fazla / Hepsi" "  5) Multiple / All agents")
+$agentPick = Read-Host (Msg "Secim [1-5, varsayilan: 1]" "Choose [1-5, default: 1]")
+if ([string]::IsNullOrWhiteSpace($agentPick)) { $agentPick = "1" }
 
 $targetClient = switch ($agentPick) {
     "1" { "antigravity" }
@@ -90,16 +106,20 @@ $targetClient = switch ($agentPick) {
     "4" { "cursor" }
     default { "all" }
 }
-$installTranscribe = ($agentPick -ne "1")
+$installTranscribe = $false
+if ($agentPick -ne "1") {
+    $whisperAns = Read-Host (Msg "Opsiyonel: Altyazisiz videolar icin lokal Whisper (~90 MB) kurulsun mu? (Altyazilar zaten ucretsiz cekilir) [e/H]" "Optional: Install local faster-whisper (~90 MB) for uncaptioned videos? (Platform subtitles already work at `$0) [y/N]")
+    if ($whisperAns -match '^[YyEe]') { $installTranscribe = $true }
+}
 
 Write-Host ""
-Write-Host (Msg "[2/5] Python MCP sunucu bagimliliklari kuruluyor..." "[2/5] Installing Python MCP server dependencies...") -ForegroundColor Green
+Write-Host (Msg "[2/5] Python MCP sunucu bagimliliklari hizli kuruluyor (uv sync --frozen --no-dev)..." "[2/5] Fast-installing Python MCP dependencies (uv sync --frozen --no-dev)...") -ForegroundColor Green
 Push-Location (Join-Path $RepoDir "mcp-server")
 try {
     if ($installTranscribe) {
-        uv sync --extra transcribe
+        uv sync --frozen --no-dev --extra transcribe
     } else {
-        uv sync
+        uv sync --frozen --no-dev
     }
 } finally {
     Pop-Location
@@ -111,7 +131,8 @@ $SkillSrc = Join-Path $RepoDir "skills\send-to-agent\SKILL.md"
 $SkillTargets = @(
     @{ Root = (Join-Path $env:USERPROFILE ".gemini\config"); Dest = (Join-Path $env:USERPROFILE ".gemini\config\skills\send-to-agent\SKILL.md"); Label = "Antigravity" },
     @{ Root = (Join-Path $env:USERPROFILE ".codex"); Dest = (Join-Path $env:USERPROFILE ".codex\skills\send-to-agent\SKILL.md"); Label = "Codex" },
-    @{ Root = (Join-Path $env:USERPROFILE ".claude"); Dest = (Join-Path $env:USERPROFILE ".claude\skills\send-to-agent\SKILL.md"); Label = "Claude Code" }
+    @{ Root = (Join-Path $env:USERPROFILE ".claude"); Dest = (Join-Path $env:USERPROFILE ".claude\skills\send-to-agent\SKILL.md"); Label = "Claude Code" },
+    @{ Root = (Join-Path $env:USERPROFILE ".agents"); Dest = (Join-Path $env:USERPROFILE ".agents\skills\send-to-agent\SKILL.md"); Label = "Universal Agents" }
 )
 foreach ($t in $SkillTargets) {
     if (Test-Path $t.Root) {
@@ -141,9 +162,16 @@ if ($shouldDeploy) {
     }
     Push-Location (Join-Path $RepoDir "worker")
     try {
-        npm ci --no-audit --no-fund
-        $whoami = npx cf auth whoami 2>&1 | Out-String
-        if ($whoami -match '"authenticated":\s*false' -or $LASTEXITCODE -ne 0) {
+        npm ci --prefer-offline --no-audit --no-fund
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            $whoami = & npx cf auth whoami 2>&1 | Out-String
+            $whoamiCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $prevEap
+        }
+        if ($whoami -match '"authenticated":\s*false' -or $whoamiCode -ne 0) {
             Write-Host (Msg "Tarayicinda Cloudflare giris sayfasi aciliyor..." "Opening Cloudflare sign-in in your browser...") -ForegroundColor Yellow
             npx cf auth login
         }

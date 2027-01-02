@@ -363,10 +363,9 @@ async function verifyBearerToken(request: Request, expectedToken: string): Promi
 	return crypto.subtle.timingSafeEqual(providedHash, expectedHash);
 }
 
-async function ensureSchema(db: D1Database, force = false): Promise<void> {
-	if (schemaInitialized && !force) {
-		return;
-	}
+let schemaInitPromise: Promise<void> | null = null;
+
+async function _runEnsureSchema(db: D1Database): Promise<void> {
 	await db.batch([
 		db.prepare(`
 			CREATE TABLE IF NOT EXISTS inbox_items (
@@ -432,9 +431,34 @@ async function ensureSchema(db: D1Database, force = false): Promise<void> {
 		);
 	}
 	if (alters.length > 0) {
-		await db.batch(alters);
+		try {
+			await db.batch(alters);
+		} catch (error) {
+			const msg =
+				error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+			if (!msg.includes("duplicate column")) {
+				throw error;
+			}
+		}
 	}
 	schemaInitialized = true;
+}
+
+async function ensureSchema(db: D1Database, force = false): Promise<void> {
+	if (schemaInitialized && !force) {
+		return;
+	}
+	if (force) {
+		schemaInitPromise = null;
+	}
+	if (!schemaInitPromise) {
+		schemaInitPromise = _runEnsureSchema(db).finally(() => {
+			if (!schemaInitialized) {
+				schemaInitPromise = null;
+			}
+		});
+	}
+	await schemaInitPromise;
 }
 
 async function runWithSchema<T>(db: D1Database, fn: () => Promise<T>): Promise<T> {
@@ -494,10 +518,33 @@ function getObjectJsonField(obj: object, key: string, maxChars: number): string 
 	const descriptor = Object.getOwnPropertyDescriptor(obj, key);
 	const val: unknown = descriptor?.value;
 	if (typeof val === "string") {
-		return val.slice(0, maxChars);
+		try {
+			const parsed: unknown = JSON.parse(val);
+			if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+				const serialized = JSON.stringify(parsed);
+				return serialized.length <= maxChars ? serialized : "{}";
+			}
+		} catch {
+			return undefined;
+		}
+		return undefined;
 	}
 	if (typeof val === "object" && val !== null && !Array.isArray(val)) {
-		return JSON.stringify(val).slice(0, maxChars);
+		const serialized = JSON.stringify(val);
+		if (serialized.length <= maxChars) {
+			return serialized;
+		}
+		const compact: Record<string, Array<string>> = {};
+		for (const [k, rawList] of Object.entries(val)) {
+			if (Array.isArray(rawList)) {
+				compact[k] = rawList
+					.filter((item): item is string => typeof item === "string")
+					.slice(0, 6)
+					.map((s) => s.slice(0, 140));
+			}
+		}
+		const compactJson = JSON.stringify(compact);
+		return compactJson.length <= maxChars ? compactJson : "{}";
 	}
 	return undefined;
 }
@@ -927,6 +974,39 @@ async function handleDeleteInboxItem(id: string): Promise<Response> {
 	});
 }
 
+async function handleClearInbox(requestUrl: URL): Promise<Response> {
+	if (requestUrl.searchParams.get("confirm") !== "true") {
+		return jsonResponse({ error: "Pass ?confirm=true to confirm clearing inbox items." }, 400);
+	}
+	const statusParam = (requestUrl.searchParams.get("status") ?? "").trim().toLowerCase();
+	return await runWithSchema(env.DB, async () => {
+		if (statusParam && statusParam !== "all") {
+			if (!VALID_STATUSES.has(statusParam)) {
+				return jsonResponse(
+					{
+						error: `Invalid status '${statusParam}'. Use unread, downloaded, processed, archived, or all.`,
+					},
+					400,
+				);
+			}
+			const res = await env.DB.prepare("DELETE FROM inbox_items WHERE status = ?")
+				.bind(statusParam)
+				.run();
+			return jsonResponse({
+				cleared: true,
+				status_filter: statusParam,
+				deleted_count: res.meta.changes ?? 0,
+			});
+		}
+		const res = await env.DB.prepare("DELETE FROM inbox_items").run();
+		return jsonResponse({
+			cleared: true,
+			status_filter: "all",
+			deleted_count: res.meta.changes ?? 0,
+		});
+	});
+}
+
 export default {
 	async fetch(request: Request): Promise<Response> {
 		const url = new URL(request.url);
@@ -979,6 +1059,9 @@ export default {
 				}
 				if (request.method === "GET") {
 					return await handleListInbox(url);
+				}
+				if (request.method === "DELETE") {
+					return await handleClearInbox(url);
 				}
 				return jsonResponse({ error: "Method not allowed" }, 405);
 			}

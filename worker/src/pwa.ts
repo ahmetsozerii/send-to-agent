@@ -356,6 +356,7 @@ export function renderDashboardHtml(): Response {
         <button type="button" class="star-btn" id="filterStarredBtn" aria-pressed="false" title="Starred only">☆</button>
         <button type="button" class="sec" id="digestBtn">All Summaries</button>
         <button type="button" class="sec" id="refreshBtn">Refresh</button>
+        <button type="button" class="del" id="clearAllBtn">Clear Inbox</button>
       </div>
       <div id="digestCard" class="summary-box mb-12 hidden">
         <div class="row-between mb-8">
@@ -392,6 +393,8 @@ const I18N = {
     addBtn: 'Ajanına Yolla',
     searchPh: 'Link, not, özet veya etiket ara...',
     refresh: 'Yenile',
+    clearAll: 'Tümünü Temizle',
+    confirmClearAll: 'Bulut gelen kutusundaki TÜM kayıtlar kalıcı olarak silinsin mi?',
     empty: 'Henüz kayıt yok. Telefonundan bir video paylaş veya yukarıdan link ekle!',
     loading: 'Yükleniyor...',
     statTotal: 'Toplam',
@@ -427,6 +430,8 @@ const I18N = {
     addBtn: 'Send to Agent',
     searchPh: 'Search URL, note, summary, tags...',
     refresh: 'Refresh',
+    clearAll: 'Clear Inbox',
+    confirmClearAll: 'Permanently delete ALL items from your cloud inbox?',
     empty: 'No items yet. Share a video from your phone or paste a link above!',
     loading: 'Loading...',
     statTotal: 'Total',
@@ -474,6 +479,7 @@ function applyLang() {
   document.getElementById('addBtn').textContent = t('addBtn');
   document.getElementById('searchInput').placeholder = t('searchPh');
   document.getElementById('refreshBtn').textContent = t('refresh');
+  document.getElementById('clearAllBtn').textContent = t('clearAll');
   document.getElementById('digestBtn').textContent = t('digestBtn');
   document.getElementById('digestTitle').textContent = t('digestTitle');
   document.getElementById('copyDigestBtn').textContent = t('copyAll');
@@ -546,6 +552,7 @@ function showConnected() {
   refreshAll();
 }
 
+let authAlertShown = false;
 async function api(path, opts = {}) {
   const res = await fetch(path, {
     ...opts,
@@ -556,11 +563,19 @@ async function api(path, opts = {}) {
     }
   });
   if (res.status === 401) {
-    alert(t('unauth'));
+    if (!authAlertShown) {
+      authAlertShown = true;
+      alert(t('unauth'));
+      setTimeout(() => { authAlertShown = false; }, 1000);
+    }
     disconnect();
     throw new Error('401');
   }
-  return res.json();
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error((data && data.error) || ('HTTP ' + res.status));
+  }
+  return data;
 }
 
 // Accessible copy-button logic (Invoker Commands + progressive fallback + live region feedback)
@@ -919,6 +934,11 @@ document.getElementById('disconnectBtn').addEventListener('click', disconnect);
 document.getElementById('autoSendToggle').addEventListener('change', savePrefs);
 document.getElementById('defaultAgentPref').addEventListener('change', savePrefs);
 document.getElementById('refreshBtn').addEventListener('click', refreshAll);
+document.getElementById('clearAllBtn').addEventListener('click', async () => {
+  if (!confirm(t('confirmClearAll'))) return;
+  await api('/inbox?confirm=true', { method: 'DELETE' });
+  refreshAll();
+});
 filterStatusEl.addEventListener('change', loadItems);
 filterPlatformEl.addEventListener('change', loadItems);
 filterAgentEl.addEventListener('change', loadItems);
@@ -1146,7 +1166,11 @@ document.getElementById('saveTokenBtn').addEventListener('click', () => {
 document.getElementById('sendBtn').addEventListener('click', sendNow);
 
 refreshAuthUi();
-if (getToken() && combined && localStorage.getItem('s2a_auto_send') === '1') {
+const isStandalonePwa = Boolean(
+  (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+  window.navigator.standalone === true
+);
+if (isStandalonePwa && getToken() && combined && localStorage.getItem('s2a_auto_send') === '1') {
   sendNow();
 }
 </script>

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib.util
 import json
 import re
 import secrets
@@ -18,6 +19,14 @@ from send_to_agent.content_extract import extract_resources_from_text
 from send_to_agent.db import KnowledgeDatabase
 from send_to_agent.downloader import download_media
 from send_to_agent.inbox_client import InboxClient
+from send_to_agent.lifecycle import (
+    backup_user_data,
+    migrate_knowledge_database,
+    overlay_bundled_upgrade,
+    preserve_legacy_env,
+    remove_mcp_config_entries,
+    sync_agent_skills,
+)
 from send_to_agent.media_extract import extract_media_context
 from send_to_agent.mobile_export import write_android_import_file
 from send_to_agent.qr_terminal import render_qr_terminal
@@ -46,6 +55,8 @@ def _write_env_file(
     default_agent: str = "all",
     whisper_model: str = "small",
 ) -> None:
+    import os
+
     content = (
         f"SEND_TO_AGENT_INBOX_URL={inbox_url.rstrip('/')}\n"
         f"SEND_TO_AGENT_INBOX_TOKEN={inbox_token}\n"
@@ -54,7 +65,13 @@ def _write_env_file(
         "# Optional: browser cookies if a private post needs login (chrome, edge, firefox)\n"
         "# SEND_TO_AGENT_COOKIES_FROM_BROWSER=chrome\n"
     )
+    env_path.parent.mkdir(parents=True, exist_ok=True)
     env_path.write_text(content, encoding="utf-8")
+    if os.name != "nt":
+        try:
+            os.chmod(env_path, 0o600)
+        except OSError:
+            pass
 
 
 def _print_agent_configs(
@@ -139,10 +156,13 @@ def _run_cf_deploy(worker_dir: Path, secrets_file: Path) -> tuple[int, str]:
 
 
 def cmd_setup(args: argparse.Namespace) -> int:
+    import os
+
     root = _repo_root()
     worker_dir = root / "worker"
     mcp_dir = root / "mcp-server"
-    env_path = root / ".env"
+    settings = load_settings()
+    env_path = settings.data_dir / ".env"
     is_tr = args.lang.lower().startswith("tr")
 
     if is_tr:
@@ -152,7 +172,6 @@ def cmd_setup(args: argparse.Namespace) -> int:
         print("=== send-to-agent Setup Wizard ===")
         print("Each user deploys to their OWN free Cloudflare account ($0/month).\n")
 
-    settings = load_settings()
     token = args.token or settings.inbox_token or secrets.token_hex(32)
     inbox_url = (args.url or settings.inbox_url).strip().rstrip("/")
 
@@ -165,6 +184,11 @@ def cmd_setup(args: argparse.Namespace) -> int:
         secrets_file = worker_dir / ".secrets.json"
         try:
             secrets_file.write_text(json.dumps({"INGEST_TOKEN": token}), encoding="utf-8")
+            if os.name != "nt":
+                try:
+                    os.chmod(secrets_file, 0o600)
+                except OSError:
+                    pass
             rc, deploy_out = _run_cf_deploy(worker_dir, secrets_file)
             detected_url = extract_worker_url_from_output(deploy_out)
             if detected_url:
@@ -483,6 +507,10 @@ def collect_uninstall_targets(
                 data_resolved / "send-to-agent-android.json",
             ):
                 candidates.append(sub)
+            backups_dir = data_resolved / "backups"
+            if backups_dir.is_dir():
+                for env_bak in backups_dir.glob("pre-upgrade-*/.env"):
+                    candidates.append(env_bak)
         else:
             candidates.append(data_resolved)
 
@@ -542,8 +570,9 @@ def _delete_isolated_cloudflare_resources(worker_dir: Path, is_tr: bool) -> None
         if is_tr
         else "\nDeleting ONLY isolated 'send-to-agent-inbox' Worker and 'send-to-agent-db' D1..."
     )
+    npx_bin = shutil.which("npx") or "npx"
     res_worker = subprocess.run(
-        ["npx", "cf", "workers", "delete", "send-to-agent-inbox"],
+        [npx_bin, "cf", "workers", "delete", "send-to-agent-inbox"],
         cwd=str(worker_dir),
         check=False,
     )
@@ -555,7 +584,7 @@ def _delete_isolated_cloudflare_resources(worker_dir: Path, is_tr: bool) -> None
         )
 
     res_d1 = subprocess.run(
-        ["npx", "cf", "d1", "delete", "send-to-agent-db"],
+        [npx_bin, "cf", "d1", "delete", "send-to-agent-db"],
         cwd=str(worker_dir),
         check=False,
     )
@@ -574,28 +603,42 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     data_dir = settings.data_dir
 
     targets = collect_uninstall_targets(home_dir, data_dir, keep_data=args.keep_data)
+    mcp_preview = (
+        {"cleaned": [], "errors": []}
+        if args.keep_mcp_config
+        else remove_mcp_config_entries(home_dir, dry_run=True)
+    )
     print("\n" + "=" * 66)
     print(
-        "  send-to-agent — Kaldırma Aracı (Uninstall)"
+        "  send-to-agent — Tek Tıkla Tam Kaldırma (Full Uninstall)"
         if is_tr
-        else "  send-to-agent — Uninstaller"
+        else "  send-to-agent — 1-Click Full Uninstaller"
     )
     print("=" * 66)
 
-    if not targets:
+    if not targets and not mcp_preview["cleaned"]:
         print(
-            "\nSilinecek lokal send-to-agent skill veya kurulum dosyası bulunamadı."
+            "\nSilinecek lokal send-to-agent skill, MCP ayarı veya kurulum dosyası bulunamadı."
             if is_tr
-            else "\nNo local send-to-agent skill or installation files were found."
+            else "\nNo local send-to-agent skill, MCP entry, or installation files were found."
         )
     else:
-        print(
-            "\nAşağıdaki lokal send-to-agent dosya/klasörleri kaldırılacak:"
-            if is_tr
-            else "\nThe following local send-to-agent files/directories will be removed:"
-        )
-        for t in targets:
-            print(f"  - {t}")
+        if targets:
+            print(
+                "\nAşağıdaki lokal send-to-agent dosya/klasörleri kaldırılacak:"
+                if is_tr
+                else "\nThe following local send-to-agent files/directories will be removed:"
+            )
+            for t in targets:
+                print(f"  - {t}")
+        if mcp_preview["cleaned"]:
+            print(
+                "\nAşağıdaki ajan MCP ayarlarından yalnızca 'send-to-agent' bloğu kaldırılacak (.bak yedeği alınır):"
+                if is_tr
+                else "\nOnly the 'send-to-agent' entry will be removed from these MCP configs (.bak backup created):"
+            )
+            for cfg in mcp_preview["cleaned"]:
+                print(f"  - {cfg}")
         if args.keep_data:
             print(
                 "\n(--keep-data aktif: SQLite bilgi bankası ve indirilen videolar korunacak.)"
@@ -605,17 +648,17 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
 
     if args.dry_run:
         print(
-            "\n[DRY-RUN] Hiçbir dosya silinmedi."
+            "\n[DRY-RUN] Hiçbir dosya silinmedi veya değiştirilmedi."
             if is_tr
-            else "\n[DRY-RUN] No files were deleted."
+            else "\n[DRY-RUN] No files were deleted or modified."
         )
         return 0
 
-    if not args.yes and targets:
+    if not args.yes and (targets or mcp_preview["cleaned"]):
         prompt_msg = (
-            "\nDevam edip yukarıdaki dosyaları silmek istiyor musun? [e/H]: "
+            "\nDevam edip yukarıdaki tüm send-to-agent bileşenlerini kaldırmak istiyor musun? [e/H]: "
             if is_tr
-            else "\nProceed with removing the files above? [y/N]: "
+            else "\nProceed with removing all send-to-agent components listed above? [y/N]: "
         )
         answer = input(prompt_msg).strip().lower()
         if answer not in {"y", "yes", "e", "evet"}:
@@ -638,6 +681,19 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     if should_delete_cf:
         _delete_isolated_cloudflare_resources(_repo_root() / "worker", is_tr)
 
+    if not args.keep_mcp_config:
+        mcp_res = remove_mcp_config_entries(home_dir, dry_run=False)
+        if mcp_res["cleaned"]:
+            print(
+                "\nMCP ayarlarından 'send-to-agent' temizlendi (.bak yedeği oluşturuldu):"
+                if is_tr
+                else "\nRemoved 'send-to-agent' from MCP configs (.bak backup created):"
+            )
+            for cfg in mcp_res["cleaned"]:
+                print(f"  ✓ {cfg}")
+        for err in mcp_res["errors"]:
+            print(f"  ! {err}", file=sys.stderr)
+
     result = run_uninstall(
         home_dir=home_dir,
         data_dir=data_dir,
@@ -655,23 +711,234 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
 
     print("\n" + "-" * 66)
     if is_tr:
-        print("Son manuel temizlik adımları (isteğe bağlı):")
-        print("  1. Ajanının MCP ayar dosyasındaki \"send-to-agent\" bloğunu sil.")
-        print("  2. Telefonuna 'Ajanına Yolla' PWA'yı yüklediysen normal uygulama gibi kaldır.")
-        print("  3. Proje içine ürettiğin skill varsa .agents/skills/<isim> veya .cursor/rules/<isim>.mdc dosyasını silebilirsin.")
+        print("Tamamlandı! İsteğe bağlı son kontroller:")
+        print("  1. Telefonuna 'Ajanına Yolla' PWA'yı yüklediysen normal uygulama gibi kaldır.")
+        print("  2. Proje içine ürettiğin skill varsa .agents/skills/<isim> veya .cursor/rules/<isim>.mdc dosyasını silebilirsin.")
     else:
-        print("Final manual cleanup steps (optional):")
-        print("  1. Remove the \"send-to-agent\" entry from your AI agent's MCP config file.")
-        print("  2. If you installed the 'Ajanına Yolla' / 'Send to Agent' PWA on your phone, uninstall it like any app.")
-        print("  3. Remove any project skills you generated under .agents/skills/<name> or .cursor/rules/<name>.mdc.")
+        print("Done! Optional final checks:")
+        print("  1. If you installed the 'Ajanına Yolla' / 'Send to Agent' PWA on your phone, uninstall it like any app.")
+        print("  2. Remove any project skills you generated under .agents/skills/<name> or .cursor/rules/<name>.mdc.")
     print("-" * 66 + "\n")
     return 1 if result["failed"] else 0
+
+
+def cmd_clean(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    is_tr = args.lang.startswith("tr")
+    db = KnowledgeDatabase(settings.db_path)
+
+    preview = db.purge_all_media(
+        videos_dir=settings.videos_dir,
+        frames_dir=settings.frames_dir,
+        delete_records=args.all,
+        dry_run=True,
+    )
+    print("\n" + "=" * 66)
+    print(
+        "  send-to-agent — Video & Bellek Temizleyici (Clean / Purge)"
+        if is_tr
+        else "  send-to-agent — Video & Storage Cleaner (Clean / Purge)"
+    )
+    print("=" * 66)
+    if is_tr:
+        print(f"  Silinecek medya dosyası : {preview['files_removed']} dosya ({preview['freed_mb']} MB)")
+        if args.all:
+            print(f"  Silinecek DB kaydı      : {preview['records_deleted']} kayıt (+ SQLite VACUUM)")
+        else:
+            print(f"  Korunacak özet/not      : {preview['records_preserved']} kayıt (yalnızca video/kare dosyaları silinir)")
+        if args.cloud:
+            print("  Bulut gelen kutusu      : Kişisel Cloudflare gelen kutusu da temizlenecek")
+    else:
+        print(f"  Media files to delete   : {preview['files_removed']} files ({preview['freed_mb']} MB)")
+        if args.all:
+            print(f"  DB records to delete    : {preview['records_deleted']} records (+ SQLite VACUUM)")
+        else:
+            print(f"  Summaries preserved     : {preview['records_preserved']} records (only .mp4/.jpg files deleted)")
+        if args.cloud:
+            print("  Cloud inbox             : Personal Cloudflare inbox will also be cleared")
+
+    if args.dry_run:
+        print(
+            "\n[DRY-RUN] Hiçbir video veya kayıt silinmedi."
+            if is_tr
+            else "\n[DRY-RUN] No videos or records were deleted."
+        )
+        return 0
+
+    if not args.yes:
+        ans = input(
+            "\nDevam edip belleği/diski temizlemek istiyor musun? [e/H]: "
+            if is_tr
+            else "\nProceed with clearing videos and reclaiming storage? [y/N]: "
+        ).strip().lower()
+        if ans not in {"y", "yes", "e", "evet"}:
+            print("İptal edildi." if is_tr else "Cancelled.")
+            return 0
+
+    cleaned = db.purge_all_media(
+        videos_dir=settings.videos_dir,
+        frames_dir=settings.frames_dir,
+        delete_records=args.all,
+        dry_run=False,
+    )
+    if is_tr:
+        print(f"\n✓ {cleaned['files_removed']} dosya silindi ({cleaned['freed_mb']} MB boşaltıldı).")
+        if cleaned["vacuumed"]:
+            print(f"✓ {cleaned['records_deleted']} DB kaydı temizlendi ve SQLite VACUUM tamamlandı.")
+    else:
+        print(f"\n✓ Removed {cleaned['files_removed']} files ({cleaned['freed_mb']} MB freed).")
+        if cleaned["vacuumed"]:
+            print(f"✓ Deleted {cleaned['records_deleted']} DB records and ran SQLite VACUUM.")
+
+    if args.cloud:
+        inbox = InboxClient(settings.inbox_url, settings.inbox_token)
+        if inbox.is_configured:
+            try:
+                deleted_cloud = asyncio.run(inbox.clear_items())
+                print(
+                    f"✓ Bulut gelen kutusundan {deleted_cloud} kayıt silindi."
+                    if is_tr
+                    else f"✓ Cleared {deleted_cloud} items from cloud inbox."
+                )
+            except Exception as exc:
+                print(f"[WARN] Cloud clear failed: {exc}", file=sys.stderr)
+                return 1
+        else:
+            print(
+                "  (Bulut gelen kutusu yapılandırılmamış, atlandı.)"
+                if is_tr
+                else "  (Cloud inbox not configured, skipped.)"
+            )
+    return 0
+
+
+def cmd_upgrade(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    is_tr = args.lang.startswith("tr")
+    home_dir = Path.home()
+    data_dir = settings.data_dir
+    repo_dir = _repo_root()
+
+    print("\n" + "=" * 66)
+    print(
+        "  send-to-agent — Veri Korumalı Güncelleme (Upgrade)"
+        if is_tr
+        else "  send-to-agent — Data-Preserving Upgrade"
+    )
+    print("=" * 66)
+
+    migrated_env = preserve_legacy_env(repo_dir, data_dir)
+    if migrated_env:
+        print(
+            f"✓ Eski repo/.env korundu ve şuraya taşındı: {migrated_env}"
+            if is_tr
+            else f"✓ Preserved legacy repo/.env at: {migrated_env}"
+        )
+
+    if not args.skip_backup:
+        backup_dir = backup_user_data(data_dir)
+        if backup_dir:
+            print(
+                f"✓ Mevcut videolar/DB/.env yedeği alındı: {backup_dir}"
+                if is_tr
+                else f"✓ Backed up existing DB/.env to: {backup_dir}"
+            )
+
+    if args.source_dir:
+        updated_parts = overlay_bundled_upgrade(Path(args.source_dir), repo_dir)
+        print(
+            f"✓ Yeni paket dosyaları uygulandı: {', '.join(updated_parts)}"
+            if is_tr
+            else f"✓ Applied bundled upgrade files: {', '.join(updated_parts)}"
+        )
+    elif not args.skip_git and (repo_dir / ".git").exists():
+        if not args.yes:
+            dirty_check = subprocess.run(
+                ["git", "-C", str(repo_dir), "status", "--porcelain"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if dirty_check.stdout.strip():
+                ans = input(
+                    "\nRepo içinde yerel değişiklikler var; güncelleme bu yerel değişiklikleri sıfırlayacak "
+                    "(videolar ve .env korunur). Devam edilsin mi? [e/H]: "
+                    if is_tr
+                    else "\nLocal changes detected in repo; upgrading will reset repo files "
+                    "(your videos, DB, and .env stay safe). Continue? [y/N]: "
+                ).strip().lower()
+                if ans not in {"y", "yes", "e", "evet"}:
+                    print("İptal edildi." if is_tr else "Cancelled.")
+                    return 0
+        print(
+            "GitHub'dan son sürüm çekiliyor (eski sürüm çakışmaları temizlenerek)..."
+            if is_tr
+            else "Fetching latest version from GitHub (cleanly resolving old conflicts)..."
+        )
+        subprocess.run(["git", "-C", str(repo_dir), "fetch", "--depth", "1", "origin", "main"], check=True)
+        subprocess.run(["git", "-C", str(repo_dir), "reset", "--hard", "origin/main"], check=True)
+        subprocess.run(["git", "-C", str(repo_dir), "clean", "-fd", "-e", ".env"], check=False)
+
+    if not args.skip_sync:
+        keep_whisper = bool(args.with_transcribe) or (
+            not args.no_transcribe and importlib.util.find_spec("faster_whisper") is not None
+        )
+        mcp_dir = repo_dir / "mcp-server"
+        if (mcp_dir / "pyproject.toml").is_file() and shutil.which("uv"):
+            sync_cmd = [shutil.which("uv") or "uv", "sync", "--frozen", "--no-dev"]
+            if keep_whisper:
+                sync_cmd.extend(["--extra", "transcribe"])
+            subprocess.run(sync_cmd, cwd=str(mcp_dir), check=True)
+
+    mig = migrate_knowledge_database(settings.db_path)
+    print(
+        f"✓ Veritabanı şeması güncellendi — korunan eski video/kayıt sayısı: {mig['preserved_items']}"
+        if is_tr
+        else f"✓ Database schema migrated — preserved existing videos/items: {mig['preserved_items']}"
+    )
+
+    skill_src = repo_dir / "skills" / "send-to-agent" / "SKILL.md"
+    if not skill_src.is_file():
+        skill_src = repo_dir / "SKILL.md"
+    synced_skills = sync_agent_skills(skill_src, home_dir)
+    if synced_skills:
+        print(
+            "✓ Ajan SKILL.md dosyaları yeni sürüme güncellendi:"
+            if is_tr
+            else "✓ Updated agent SKILL.md files:"
+        )
+        for p in synced_skills:
+            print(f"  - {p}")
+
+    if args.deploy_cloudflare:
+        worker_dir = repo_dir / "worker"
+        if (worker_dir / "package.json").is_file():
+            print(
+                "\nCloudflare Worker güncelleniyor (mevcut D1 verileri korunur)..."
+                if is_tr
+                else "\nUpgrading Cloudflare Worker (preserving existing D1 data)..."
+            )
+            npm_bin = shutil.which("npm") or "npm"
+            npx_bin = shutil.which("npx") or "npx"
+            subprocess.run(
+                [npm_bin, "ci", "--prefer-offline", "--no-audit", "--no-fund"],
+                cwd=str(worker_dir),
+                check=True,
+            )
+            subprocess.run([npx_bin, "cf", "deploy"], cwd=str(worker_dir), check=True)
+
+    print(
+        "\n✓ Güncelleme tamamlandı! Eski videoların ve ayarların yeni sürümde aynen hazır.\n"
+        if is_tr
+        else "\n✓ Upgrade complete! All previous videos and settings are preserved in the new version.\n"
+    )
+    return 0
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="send-to-agent",
-        description="Setup wizard, background sync, QR onboarding, phone shortcut exporter, and uninstaller for send-to-agent MCP.",
+        description="Setup wizard, data-preserving upgrader, video/cache cleaner, background sync, QR onboarding, and 1-click uninstaller for send-to-agent MCP.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -703,6 +970,33 @@ def main() -> None:
     p_setup.add_argument("--non-interactive", action="store_true", help="Skip interactive prompts")
     p_setup.set_defaults(func=cmd_setup)
 
+    p_up = sub.add_parser(
+        "upgrade",
+        help="Upgrade send-to-agent cleanly while backing up and preserving all existing videos, DB, and .env",
+    )
+    p_up.add_argument("--source-dir", default="", help="Optional extracted package directory (for ZIP/Agensi upgrades)")
+    p_up.add_argument("--deploy-cloudflare", action="store_true", help="Also upgrade personal Cloudflare Worker (preserves D1)")
+    p_up.add_argument("--with-transcribe", action="store_true", help="Include local faster-whisper extra during upgrade")
+    p_up.add_argument("--no-transcribe", action="store_true", help="Skip local faster-whisper extra during upgrade")
+    p_up.add_argument("--skip-git", action="store_true", help="Skip git fetch/reset (already updated externally)")
+    p_up.add_argument("--skip-sync", action="store_true", help="Skip uv sync step")
+    p_up.add_argument("--skip-backup", action="store_true", help="Skip creating pre-upgrade backup (already backed up)")
+    p_up.add_argument("--yes", "-y", action="store_true", help="Non-interactive mode")
+    p_up.add_argument("--lang", default="tr", choices=["tr", "en"], help="Output language")
+    p_up.set_defaults(func=cmd_upgrade)
+
+    p_clean = sub.add_parser(
+        "clean",
+        aliases=["purge"],
+        help="Delete downloaded videos & keyframes to reclaim disk/memory (add --all to reset DB, --cloud for inbox)",
+    )
+    p_clean.add_argument("--all", action="store_true", help="Also delete all local SQLite records and run VACUUM")
+    p_clean.add_argument("--cloud", action="store_true", help="Also clear all items from personal Cloudflare inbox")
+    p_clean.add_argument("--dry-run", action="store_true", help="Preview files and MB to be freed without deleting")
+    p_clean.add_argument("--yes", "-y", action="store_true", help="Skip confirmation prompts")
+    p_clean.add_argument("--lang", default="tr", choices=["tr", "en"], help="Output language")
+    p_clean.set_defaults(func=cmd_clean)
+
     p_qr = sub.add_parser("qr", help="Print a scannable terminal QR code for Android PWA 1-tap onboarding")
     p_qr.add_argument("--url", default="", help="Override Worker URL")
     p_qr.add_argument("--token", default="", help="Override INGEST_TOKEN")
@@ -733,10 +1027,11 @@ def main() -> None:
 
     p_un = sub.add_parser(
         "uninstall",
-        help="Cleanly remove local send-to-agent skill files, repo, and optionally isolated Cloudflare resources",
+        help="1-click full uninstall: removes skill files, MCP config entries (.bak backup), local files, and optional isolated Cloudflare resources",
     )
     p_un.add_argument("--keep-data", action="store_true", help="Preserve SQLite knowledge DB and downloaded videos")
-    p_un.add_argument("--dry-run", action="store_true", help="Preview files to be removed without deleting anything")
+    p_un.add_argument("--keep-mcp-config", action="store_true", help="Do not modify agent MCP config files")
+    p_un.add_argument("--dry-run", action="store_true", help="Preview everything to be removed without deleting")
     p_un.add_argument(
         "--delete-cloudflare",
         action="store_true",

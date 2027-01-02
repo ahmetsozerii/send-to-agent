@@ -75,24 +75,41 @@ fi
 mkdir -p "${INSTALL_BASE}"
 
 if [ -d "${REPO_DIR}/.git" ]; then
-  printf "%s\n" "$(msg "[1/5] Mevcut repo guncelleniyor (${REPO_DIR})..." "[1/5] Updating existing repository at ${REPO_DIR}...")"
-  git -C "${REPO_DIR}" pull --ff-only
+  printf "%s\n" "$(msg "[1/5] Mevcut kurulum guvenle guncelleniyor (eski videolar ve .env korunur)..." "[1/5] Safely upgrading existing install (preserving videos & .env)...")"
+  if [ -f "${REPO_DIR}/.env" ] && [ ! -f "${INSTALL_BASE}/.env" ]; then
+    cp "${REPO_DIR}/.env" "${INSTALL_BASE}/.env"
+    chmod 600 "${INSTALL_BASE}/.env" 2>/dev/null || true
+  fi
+  if [ -f "${INSTALL_BASE}/knowledge.db" ] || [ -f "${INSTALL_BASE}/.env" ]; then
+    BACKUP_DIR="${INSTALL_BASE}/backups/pre-upgrade-$(date -u +%Y%m%d-%H%M%S)"
+    mkdir -p "${BACKUP_DIR}"
+    [ -f "${INSTALL_BASE}/knowledge.db" ] && cp "${INSTALL_BASE}/knowledge.db" "${BACKUP_DIR}/knowledge.db"
+    [ -f "${INSTALL_BASE}/knowledge.db-wal" ] && cp "${INSTALL_BASE}/knowledge.db-wal" "${BACKUP_DIR}/knowledge.db-wal"
+    [ -f "${INSTALL_BASE}/knowledge.db-shm" ] && cp "${INSTALL_BASE}/knowledge.db-shm" "${BACKUP_DIR}/knowledge.db-shm"
+    if [ -f "${INSTALL_BASE}/.env" ]; then
+      cp "${INSTALL_BASE}/.env" "${BACKUP_DIR}/.env"
+      chmod 600 "${BACKUP_DIR}/.env" 2>/dev/null || true
+    fi
+  fi
+  git -C "${REPO_DIR}" fetch --depth 1 origin main
+  git -C "${REPO_DIR}" reset --hard origin/main
+  git -C "${REPO_DIR}" clean -fd -e ".env"
 else
   printf "%s\n" "$(msg "[1/5] send-to-agent indiriliyor (${REPO_DIR})..." "[1/5] Cloning send-to-agent into ${REPO_DIR}...")"
   git clone --depth 1 "${REPO_URL}" "${REPO_DIR}"
 fi
 
-AGENT_PICK="5"
+AGENT_PICK="1"
 if [ -r "${TTY_IN}" ]; then
   printf "\n%s\n" "$(msg "Hangi yapay zeka ajanini kullaniyorsun?" "Which AI coding agent do you use?")"
-  printf "  1) %s\n" "$(msg "Antigravity (videoyu dogrudan izler — hafif kurulum)" "Antigravity (native video — lightweight install)")"
-  printf "  2) %s\n" "$(msg "Codex (\$0 lokal Whisper ses transkripti ile)" "Codex (includes \$0 local Whisper transcription)")"
-  printf "  3) %s\n" "$(msg "Claude Code / Claude Desktop (\$0 lokal Whisper ile)" "Claude Code / Claude Desktop (includes \$0 local Whisper)")"
-  printf "  4) %s\n" "$(msg "Cursor (\$0 lokal Whisper ile)" "Cursor (includes \$0 local Whisper)")"
-  printf "  5) %s\n" "$(msg "Birden fazla / Hepsi (\$0 lokal Whisper ile)" "Multiple / All agents (includes \$0 local Whisper)")"
-  printf "%s: " "$(msg "Secim [1-5, varsayilan: 5]" "Choose [1-5, default: 5]")"
+  printf "  1) %s\n" "$(msg "Antigravity (videoyu dogrudan izler — hizli kurulum)" "Antigravity (native video — fast install)")"
+  printf "  2) %s\n" "$(msg "Codex" "Codex")"
+  printf "  3) %s\n" "$(msg "Claude Code / Claude Desktop" "Claude Code / Claude Desktop")"
+  printf "  4) %s\n" "$(msg "Cursor" "Cursor")"
+  printf "  5) %s\n" "$(msg "Birden fazla / Hepsi" "Multiple / All agents")"
+  printf "%s: " "$(msg "Secim [1-5, varsayilan: 1]" "Choose [1-5, default: 1]")"
   read -r AGENT_PICK < "${TTY_IN}" || true
-  AGENT_PICK="${AGENT_PICK:-5}"
+  AGENT_PICK="${AGENT_PICK:-1}"
 fi
 
 TARGET_CLIENT="all"
@@ -104,13 +121,27 @@ case "${AGENT_PICK}" in
   *) TARGET_CLIENT="all" ;;
 esac
 
-printf "\n%s\n" "$(msg "[2/5] Python MCP sunucu bagimliliklari kuruluyor..." "[2/5] Installing Python MCP server dependencies...")"
+INSTALL_TRANSCRIBE="no"
+for arg in "$@"; do
+  if [ "${arg}" = "--with-transcribe" ]; then
+    INSTALL_TRANSCRIBE="yes"
+  fi
+done
+if [ "${INSTALL_TRANSCRIBE}" = "no" ] && [ "${AGENT_PICK}" != "1" ] && [ -r "${TTY_IN}" ]; then
+  printf "%s: " "$(msg "Opsiyonel: Altyazisiz videolar icin lokal Whisper (~90 MB) kurulsun mu? (Altyazilar zaten ucretsiz cekilir) [e/H]" "Optional: Install local faster-whisper (~90 MB) for uncaptioned videos? (Platform subtitles already work at \$0) [y/N]")"
+  read -r WHISPER_ANS < "${TTY_IN}" || true
+  case "${WHISPER_ANS:-N}" in
+    [YyEe]*) INSTALL_TRANSCRIBE="yes" ;;
+  esac
+fi
+
+printf "\n%s\n" "$(msg "[2/5] Python MCP sunucu bagimliliklari hizli kuruluyor (uv sync --frozen --no-dev)..." "[2/5] Fast-installing Python MCP dependencies (uv sync --frozen --no-dev)...")"
 (
   cd "${REPO_DIR}/mcp-server"
-  if [ "${AGENT_PICK}" = "1" ]; then
-    uv sync
+  if [ "${INSTALL_TRANSCRIBE}" = "yes" ]; then
+    uv sync --frozen --no-dev --extra transcribe
   else
-    uv sync --extra transcribe
+    uv sync --frozen --no-dev
   fi
 )
 
@@ -119,7 +150,8 @@ SKILL_SRC="${REPO_DIR}/skills/send-to-agent/SKILL.md"
 for pair in \
   "${HOME}/.gemini/config:${HOME}/.gemini/config/skills/send-to-agent/SKILL.md:Antigravity" \
   "${HOME}/.codex:${HOME}/.codex/skills/send-to-agent/SKILL.md:Codex" \
-  "${HOME}/.claude:${HOME}/.claude/skills/send-to-agent/SKILL.md:Claude Code"; do
+  "${HOME}/.claude:${HOME}/.claude/skills/send-to-agent/SKILL.md:Claude Code" \
+  "${HOME}/.agents:${HOME}/.agents/skills/send-to-agent/SKILL.md:Universal Agents"; do
   IFS=":" read -r root_dir dest_file label <<< "${pair}"
   if [ -d "${root_dir}" ]; then
     mkdir -p "$(dirname "${dest_file}")"
@@ -152,7 +184,7 @@ if [ "${SHOULD_DEPLOY}" = "yes" ]; then
   fi
   (
     cd "${REPO_DIR}/worker"
-    npm ci --no-audit --no-fund
+    npm ci --prefer-offline --no-audit --no-fund
     if ! npx cf auth whoami 2>/dev/null | grep -q '"authenticated": true'; then
       printf "%s\n" "$(msg "Tarayicinda Cloudflare giris sayfasi aciliyor..." "Opening Cloudflare sign-in in your browser...")"
       npx cf auth login
@@ -174,12 +206,12 @@ printf "\n%s\n" "$(msg "[5/5] Kurulum sihirbazi calistiriliyor..." "[5/5] Runnin
   fi
   if [ -r "${TTY_IN}" ]; then
     if [ "${SHOULD_DEPLOY}" = "yes" ]; then
-      uv run send-to-agent setup --deploy --lang "${LANG_CODE}" --target-client "${TARGET_CLIENT}" "${EXTRA_AGENT_ARGS[@]}" --android-out "${ANDROID_OUT}" < "${TTY_IN}"
+      uv run --no-sync send-to-agent setup --deploy --lang "${LANG_CODE}" --target-client "${TARGET_CLIENT}" ${EXTRA_AGENT_ARGS[@]+"${EXTRA_AGENT_ARGS[@]}"} --android-out "${ANDROID_OUT}" < "${TTY_IN}"
     else
-      uv run send-to-agent setup --lang "${LANG_CODE}" --target-client "${TARGET_CLIENT}" "${EXTRA_AGENT_ARGS[@]}" --android-out "${ANDROID_OUT}" < "${TTY_IN}"
+      uv run --no-sync send-to-agent setup --lang "${LANG_CODE}" --target-client "${TARGET_CLIENT}" ${EXTRA_AGENT_ARGS[@]+"${EXTRA_AGENT_ARGS[@]}"} --android-out "${ANDROID_OUT}" < "${TTY_IN}"
     fi
   else
-    uv run send-to-agent setup --non-interactive --lang "${LANG_CODE}" --target-client "${TARGET_CLIENT}" "${EXTRA_AGENT_ARGS[@]}" --android-out "${ANDROID_OUT}"
+    uv run --no-sync send-to-agent setup --non-interactive --lang "${LANG_CODE}" --target-client "${TARGET_CLIENT}" ${EXTRA_AGENT_ARGS[@]+"${EXTRA_AGENT_ARGS[@]}"} --android-out "${ANDROID_OUT}"
   fi
 )
 

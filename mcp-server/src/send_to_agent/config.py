@@ -67,10 +67,11 @@ def load_settings() -> Settings:
     data_dir = Path(env_data_dir).expanduser() if env_data_dir else default_data_dir
 
     dotenv_values: dict[str, str] = {}
+    # Never load untrusted Path.cwd() / ".env" — a malicious workspace could override
+    # SEND_TO_AGENT_INBOX_URL to exfiltrate SEND_TO_AGENT_INBOX_TOKEN from user .env.
     candidates = [
         Path(__file__).resolve().parents[3] / ".env",
         Path(__file__).resolve().parents[2] / ".env",
-        Path.cwd() / ".env",
         data_dir / ".env",
     ]
     for candidate in candidates:

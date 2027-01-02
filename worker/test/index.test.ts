@@ -404,4 +404,30 @@ describe("send-to-agent-inbox worker", () => {
 		expect(stats.by_platform.github).toBeGreaterThanOrEqual(1);
 		expect(stats.by_platform.article).toBeGreaterThanOrEqual(1);
 	});
+
+	it("requires confirm=true before clearing inbox via DELETE /inbox and exposes Clear Inbox button", async () => {
+		const dashRes = await exports.default.fetch("https://example.com/");
+		const dashHtml = await dashRes.text();
+		expect(dashHtml).toContain("clearAllBtn");
+
+		const unconfirmed = await exports.default.fetch("https://example.com/inbox", {
+			method: "DELETE",
+			headers: AUTH_HEADER,
+		});
+		expect(unconfirmed.status).toBe(400);
+
+		const clearedRes = await exports.default.fetch("https://example.com/inbox?confirm=true", {
+			method: "DELETE",
+			headers: AUTH_HEADER,
+		});
+		expect(clearedRes.status).toBe(200);
+		const cleared = await clearedRes.json<{ cleared: boolean; deleted_count: number }>();
+		expect(cleared.cleared).toBe(true);
+		expect(cleared.deleted_count).toBeGreaterThanOrEqual(1);
+
+		const afterStats = await (
+			await exports.default.fetch("https://example.com/inbox/stats", { headers: AUTH_HEADER })
+		).json<{ total: number }>();
+		expect(afterStats.total).toBe(0);
+	});
 });

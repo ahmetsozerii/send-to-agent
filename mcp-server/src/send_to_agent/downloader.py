@@ -215,9 +215,14 @@ def fetch_subtitle_transcript(
             continue
         lang_key, sub_url = picked
         try:
-            resp = httpx.get(sub_url, timeout=timeout, follow_redirects=True)
-            resp.raise_for_status()
-            parsed = parse_vtt_or_srt(resp.text)
+            from send_to_agent.content_extract import safe_http_get_text
+
+            _, _, raw_sub = safe_http_get_text(
+                sub_url,
+                timeout=timeout,
+                max_bytes=1024 * 1024,
+            )
+            parsed = parse_vtt_or_srt(raw_sub)
             if parsed:
                 return (
                     parsed,
@@ -252,7 +257,10 @@ def download_media(
     subtitle_langs: tuple[str, ...] = ("tr", "en"),
 ) -> DownloadedMedia:
     """Fetch metadata, optional subtitles, and optionally download .mp4 video locally."""
+    from send_to_agent.content_extract import validate_public_http_url
+
     parsed = extract_media_url(raw_input)
+    validate_public_http_url(parsed.canonical_url)
     videos_dir.mkdir(parents=True, exist_ok=True)
 
     # Non-video sources (GitHub repositories & direct web articles) use lightweight text reader

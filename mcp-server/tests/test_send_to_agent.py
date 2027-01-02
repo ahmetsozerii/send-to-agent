@@ -678,3 +678,201 @@ def test_uninstall_targets_and_keep_data_guardrails(tmp_path: Path) -> None:
     full = run_uninstall(home_dir=fake_home, data_dir=data_dir, keep_data=False, dry_run=False)
     assert not full["failed"]
     assert not data_dir.exists()
+
+
+@pytest.mark.asyncio
+async def test_purge_all_videos_and_lifecycle_upgrade_and_mcp_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from send_to_agent import server
+    from send_to_agent.lifecycle import (
+        backup_user_data,
+        migrate_knowledge_database,
+        overlay_bundled_upgrade,
+        remove_mcp_config_entries,
+        sync_agent_skills,
+    )
+
+    fake_home = tmp_path / "home"
+    data_dir = fake_home / ".send-to-agent"
+    videos_dir = data_dir / "videos"
+    frames_dir = data_dir / "frames" / "vid1"
+    videos_dir.mkdir(parents=True)
+    frames_dir.mkdir(parents=True)
+
+    monkeypatch.setenv("SEND_TO_AGENT_DATA_DIR", str(data_dir))
+    monkeypatch.delenv("SEND_TO_AGENT_INBOX_URL", raising=False)
+    monkeypatch.delenv("SEND_TO_AGENT_INBOX_TOKEN", raising=False)
+
+    # Verify purge_all_videos is registered in MCP tools
+    tools = await server.mcp.list_tools()
+    assert "purge_all_videos" in {t.name for t in tools}
+
+    # Create cached video, frame, orphan cache file, and DB record
+    vfile = videos_dir / "vid1.mp4"
+    vfile.write_bytes(b"v" * 4096)
+    orphan = videos_dir / "orphan.part"
+    orphan.write_bytes(b"x" * 1024)
+    kfile = frames_dir / "f1.jpg"
+    kfile.write_bytes(b"k" * 2048)
+
+    _, db, _ = server._runtime()
+    item = db.upsert_item(
+        url="https://www.youtube.com/shorts/Purge01",
+        platform="youtube",
+        media_id="Purge01",
+        title="Cache purge test",
+        video_path=str(vfile),
+        keyframes=[str(kfile)],
+    )
+    db.save_analysis(item["id"], summary="Important note to keep")
+
+    # 1. Data-preserving upgrade backup + DB migration + skill sync + overlay
+    (data_dir / ".env").write_text("SEND_TO_AGENT_DEFAULT_AGENT=antigravity\n", encoding="utf-8")
+    bdir = backup_user_data(data_dir)
+    assert bdir is not None and (bdir / "knowledge.db").is_file() and (bdir / ".env").is_file()
+
+    mig = migrate_knowledge_database(data_dir / "knowledge.db")
+    assert mig["preserved_items"] == 1
+
+    (fake_home / ".codex").mkdir(parents=True)
+    bundle_src = tmp_path / "bundle_v5"
+    (bundle_src / "mcp-server").mkdir(parents=True)
+    (bundle_src / "mcp-server" / "marker.txt").write_text("v5", encoding="utf-8")
+    (bundle_src / "SKILL.md").write_text("# v5 skill", encoding="utf-8")
+    parts = overlay_bundled_upgrade(bundle_src, data_dir / "repo")
+    assert "mcp-server" in parts and "SKILL.md" in parts
+    synced = sync_agent_skills(data_dir / "repo" / "skills" / "send-to-agent" / "SKILL.md", fake_home)
+    assert any(p.name == "SKILL.md" for p in synced)
+
+    # 2. purge_all_videos dry_run -> preserves files, reports exact count
+    dry = json.loads(await server.purge_all_videos(delete_records=False, dry_run=True))
+    assert dry["local"]["files_removed"] == 3
+    assert vfile.exists() and orphan.exists() and kfile.exists()
+
+    # 3. purge_all_videos media-only -> removes all media files, preserves SQLite summary
+    media_only = json.loads(await server.purge_all_videos(delete_records=False, dry_run=False))
+    assert media_only["local"]["files_removed"] == 3
+    assert media_only["local"]["records_preserved"] == 1
+    assert not vfile.exists() and not orphan.exists() and not kfile.exists()
+    assert db.get_item(item["id"]) is not None
+
+    # 4. purge_all_videos delete_records=True -> deletes all records + VACUUM
+    reset = json.loads(await server.purge_all_videos(delete_records=True, dry_run=False))
+    assert reset["local"]["records_deleted"] == 1
+    assert reset["local"]["vacuumed"] is True
+    assert db.count_items() == 0
+
+    # 5. Safe MCP config cleanup removes ONLY send-to-agent and preserves other servers
+    ag_cfg = fake_home / ".gemini" / "antigravity" / "mcp_config.json"
+    ag_cfg.parent.mkdir(parents=True)
+    ag_cfg.write_text(
+        json.dumps({"mcpServers": {"send-to-agent": {"command": "uv"}, "other-mcp": {"command": "node"}}}),
+        encoding="utf-8",
+    )
+    codex_cfg = fake_home / ".codex" / "config.toml"
+    codex_cfg.write_text(
+        '[mcp_servers.other]\ncommand = "node"\n\n[mcp_servers.send-to-agent]\ncommand = "uv"\n\n[mcp_servers.send-to-agent.env]\nFOO = "1"\n\n[mcp_servers.keep]\ncommand = "python"\n',
+        encoding="utf-8",
+    )
+    mcp_res = remove_mcp_config_entries(fake_home, dry_run=False)
+    assert len(mcp_res["cleaned"]) == 2
+    assert not mcp_res["errors"]
+    ag_after = json.loads(ag_cfg.read_text(encoding="utf-8"))
+    assert "send-to-agent" not in ag_after["mcpServers"]
+    assert "other-mcp" in ag_after["mcpServers"]
+    assert (ag_cfg.with_suffix(".json.bak")).is_file()
+    codex_after = codex_cfg.read_text(encoding="utf-8")
+    assert "send-to-agent" not in codex_after
+    assert "[mcp_servers.other]" in codex_after and "[mcp_servers.keep]" in codex_after
+
+
+@pytest.mark.asyncio
+async def test_security_audit_regressions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from send_to_agent import server
+    from send_to_agent.content_extract import is_github_repo_url, validate_public_http_url
+    from send_to_agent.inbox_client import InboxClient
+    from send_to_agent.lifecycle import remove_mcp_config_entries
+    from send_to_agent.skill_generator import render_skill_markdown
+
+    # 1. SSRF guard blocks loopback, private IPs, metadata IPs, and non-HTTP schemes
+    for bad_url in (
+        "http://127.0.0.1:8080/admin",
+        "http://localhost:3000/",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.1/secret",
+        "http://192.168.1.1/",
+        "file:///etc/passwd",
+    ):
+        with pytest.raises(ValueError):
+            validate_public_http_url(bad_url)
+
+    # 2. GitHub path-traversal repo segments rejected
+    assert is_github_repo_url("https://github.com/owner/..") is None
+    assert is_github_repo_url("https://github.com/../repo") is None
+
+    # 3. InboxClient rejects query/path injection in inbox_id (would otherwise hit DELETE /inbox/?confirm=true)
+    client = InboxClient("https://example.workers.dev", "secret-token")
+    for bad_id in ("?confirm=true", "../inbox?confirm=true", "id/extra", ""):
+        with pytest.raises(ValueError):
+            await client.delete_item(bad_id)
+
+    # 4. TOML cleanup preserves inline-commented sections and [[array]] tables
+    fake_home = tmp_path / "sec_home"
+    codex_cfg = fake_home / ".codex" / "config.toml"
+    codex_cfg.parent.mkdir(parents=True)
+    codex_cfg.write_text(
+        '[mcp_servers.send-to-agent]\ncommand = "uv"\n\n'
+        '[mcp_servers.work] # personal comment\ncommand = "node"\n\n'
+        '[[projects]]\nname = "keep-me"\n',
+        encoding="utf-8",
+    )
+    res_mcp = remove_mcp_config_entries(fake_home, dry_run=False)
+    assert len(res_mcp["cleaned"]) == 1
+    assert not res_mcp["errors"]
+    updated_toml = codex_cfg.read_text(encoding="utf-8")
+    assert "send-to-agent" not in updated_toml
+    assert "[mcp_servers.work] # personal comment" in updated_toml
+    assert '[[projects]]' in updated_toml and 'name = "keep-me"' in updated_toml
+
+    # 5. YAML frontmatter escapes quotes and newlines safely
+    md = render_skill_markdown(
+        {"title": 'Evil "title"\ninjected: true', "summary": "Line 1\nLine 2", "platform": "article"},
+        skill_name="safe-skill",
+    )
+    frontmatter_lines = md.splitlines()[1:3]
+    assert frontmatter_lines[0] == "name: safe-skill"
+    assert "\n" not in frontmatter_lines[1]
+    assert frontmatter_lines[1].startswith('description: "')
+
+    # 6. MCP export tools block arbitrary path traversal and non-.md overwrites
+    data_dir = fake_home / ".send-to-agent"
+    data_dir.mkdir(parents=True)
+    monkeypatch.setenv("SEND_TO_AGENT_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("SEND_TO_AGENT_INBOX_URL", "https://example.workers.dev")
+    monkeypatch.setenv("SEND_TO_AGENT_INBOX_TOKEN", "secret-token")
+
+    bad_android = json.loads(
+        await server.export_android_shortcut(output_path=str(tmp_path / "escaped.json"))
+    )
+    assert bad_android["exported"] is False
+
+    bad_md_ext = json.loads(
+        await server.export_knowledge_markdown(output_path=str(data_dir / "evil.sh"))
+    )
+    assert bad_md_ext["exported"] is False
+
+    # 7. DB delete_item refuses to delete files outside data_dir
+    outside_file = tmp_path / "do_not_delete.txt"
+    outside_file.write_text("keep", encoding="utf-8")
+    _, db, _ = server._runtime()
+    row = db.upsert_item(
+        url="https://example.com/a",
+        platform="article",
+        media_id="a1",
+        video_path=str(outside_file),
+    )
+    db.delete_item(row["id"], delete_files=True)
+    assert outside_file.exists()

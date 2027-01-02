@@ -20,19 +20,21 @@ def render_skill_markdown(
     custom_instructions: str = "",
 ) -> str:
     """Render a standards-compliant SKILL.md document with YAML frontmatter."""
+    import json as _json
+
     summary = str(item.get("summary") or "").strip()
-    title = str(item.get("title") or "").strip() or skill_name
+    title = " ".join(str(item.get("title") or "").split()) or skill_name
     key_points = str(item.get("key_points") or "").strip()
     applicability = str(item.get("project_applicability") or "").strip()
     url = str(item.get("url") or "").strip()
-    platform = str(item.get("platform") or "video").strip()
+    platform = " ".join(str(item.get("platform") or "video").split())
     tags = str(item.get("tags") or "").strip()
     resources = item.get("extracted_resources") or {}
     repos = resources.get("repos") or [] if isinstance(resources, dict) else []
     packages = resources.get("packages") or [] if isinstance(resources, dict) else []
     commands = resources.get("commands") or [] if isinstance(resources, dict) else []
 
-    desc_source = (summary.splitlines()[0] if summary else title).replace('"', "'")
+    desc_source = " ".join((summary.splitlines()[0] if summary else title).split())
     description = (
         f"Apply the '{title}' tactic learned via send-to-agent ({platform}): {desc_source}"
     )[:240]
@@ -40,7 +42,7 @@ def render_skill_markdown(
     lines: list[str] = [
         "---",
         f"name: {skill_name}",
-        f'description: "{description}"',
+        f"description: {_json.dumps(description, ensure_ascii=False)}",
         "---",
         "",
         f"# {title}",

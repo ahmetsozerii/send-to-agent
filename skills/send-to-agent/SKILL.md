@@ -70,12 +70,12 @@ Follow these steps when the user explicitly asks to inspect an inbox item or URL
 If `get_setup_status` reports missing configuration or the user asks how to install `send-to-agent`, explain the options and ask for confirmation before running any setup command:
 
 1. **Local MCP server (required for all modes — works standalone for pasted URLs with zero cloud setup):**
-   - Basic (native video agents): `cd mcp-server && uv sync`
-   - With free local speech-to-text (for Codex / Claude Code / Cursor): `cd mcp-server && uv sync --extra transcribe`
+   - Fast pinned install (native video agents & subtitle-first mode): `cd mcp-server && uv sync --frozen --no-dev`
+   - Optional local speech-to-text for uncaptioned videos (~90 MB): `cd mcp-server && uv sync --frozen --no-dev --extra transcribe`
 2. **Optional 24/7 phone inbox (strictly opt-in — skip if the user only pastes links in chat):**
    - Ask the user whether they want to deploy a personal Cloudflare Worker (`send-to-agent-inbox` + D1 database `send-to-agent-db`) to their own Cloudflare account using the official Cloudflare CLI (`@cloudflare/cf` / `wrangler`, requires Node.js `^22.19.0 || ^24.11.0 || >=26.0.0`, `traces: false` on the free tier). Never touch existing Workers on their account.
    - Instruct the user to run these commands **in their own local terminal** so their `INGEST_TOKEN` and phone pairing URL/QR stay strictly on their machine and never enter chat history:
-     - `cd worker && npm install && npx cf auth login`
+     - `cd worker && npm ci --prefer-offline --no-audit --no-fund && npx cf auth login`
      - `cd ../mcp-server && uv run send-to-agent setup --deploy --lang <tr|en>`
    - The user scans the local terminal QR code or opens their local Android PWA setup link directly from their terminal (or imports the optional local `ajanina-yolla-android.json` / follows `docs/setup-guide.md` for iOS Apple Shortcuts).
 3. **Registering the MCP server (user-confirmed):**
@@ -113,8 +113,13 @@ Whenever the user asks to see all their shared videos, GitHub repos, or articles
 
 ---
 
-## Uninstall
+## Workflow E: Upgrade, Clear Videos / Memory, & 1-Click Full Uninstall
 
-Whenever the user explicitly asks to remove `send-to-agent`:
-- Have them run `uv run send-to-agent uninstall --dry-run` first to preview targets, then `uv run send-to-agent uninstall` (supports `--keep-data`, and opt-in `--delete-cloudflare` which deletes **only** `send-to-agent-inbox` and `send-to-agent-db`) or run `uninstall.sh` / `uninstall.ps1` locally.
-- Remind the user to remove the `"send-to-agent"` block from their AI agent's MCP configuration file and uninstall the phone PWA if installed.
+1. **Data-Preserving Upgrade (keeps all old videos, SQLite DB, and `.env`):**
+   - Have the user run `upgrade.sh` / `upgrade.ps1` or `uv run send-to-agent upgrade` (backs up `knowledge.db` + `.env`, cleanly resolves old version conflicts, runs idempotent DB schema migrations, refreshes `SKILL.md` across agents, and optionally redeploys the Worker with `--deploy-cloudflare` while preserving D1).
+2. **Clear All Videos & Reclaim Storage/Memory:**
+   - Via MCP (always preview first): call `purge_all_videos(delete_records=False, include_cloud=False, dry_run=True)`, show the user how many files and MB will be freed, and only call with `dry_run=False` after explicit confirmation (`delete_records=True` also resets SQLite + runs `VACUUM`; `include_cloud=True` also clears the personal Cloudflare inbox).
+   - Via CLI: `uv run send-to-agent clean --dry-run` then `uv run send-to-agent clean` (add `--all` for DB reset + `VACUUM`, `--cloud` to clear personal Cloudflare inbox).
+3. **1-Click Full Uninstall:**
+   - Have the user run `uninstall.sh` / `uninstall.ps1` or `uv run send-to-agent uninstall --dry-run` then `uv run send-to-agent uninstall`.
+   - Removes all agent `SKILL.md` folders, cleans ONLY the `"send-to-agent"` entry from detected MCP configs (creating `.bak` backups), removes `~/.send-to-agent` (or preserves DB/videos with `--keep-data`), and optionally deletes ONLY `send-to-agent-inbox` + `send-to-agent-db` with explicit confirmation (`--delete-cloudflare`).
