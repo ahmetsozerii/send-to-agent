@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    One-line bilingual uninstaller for send-to-agent (Windows PowerShell).
+    One-line bilingual uninstaller for send-to-agent v1.9 (1.9.0) (Windows PowerShell).
     Usage:
       irm https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/uninstall.ps1 | iex
 #>
@@ -67,7 +67,7 @@ if (Test-Path $InstallBase) {
 
 Write-Host ""
 Write-Host "==================================================" -ForegroundColor Cyan
-Write-Host (Msg "  send-to-agent — Kaldirma Araci (Windows)" "  send-to-agent — Uninstaller (Windows)") -ForegroundColor Cyan
+Write-Host (Msg "  send-to-agent v1.9 — Kaldirma Araci (Windows)" "  send-to-agent v1.9 — Uninstaller (Windows)") -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
 Write-Host ""
 

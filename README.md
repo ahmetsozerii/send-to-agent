@@ -2,7 +2,7 @@
   <img src="./assets/logo.svg" alt="send-to-agent logo" width="128" height="128" />
 </p>
 
-<h1 align="center">send-to-agent</h1>
+<h1 align="center">send-to-agent <small>v1.9</small></h1>
 
 <p align="center">
   <strong>Teach your AI coding agents new tactics straight from your phone — in 1 tap.</strong><br/>
@@ -10,8 +10,9 @@
 </p>
 
 <p align="center">
+  <strong>Release v1.9 (1.9.0)</strong> •
   <a href="./README.tr.md">🇹🇷 Türkçe Rehber</a> •
-  <a href="./docs/setup-guide.md">📱 Visual Mobile Setup Guide</a> •
+  <a href="./docs/setup-guide.md">📱 Mobile & Desktop Setup Guide</a> •
   <a href="./skills/send-to-agent/SKILL.md">🧠 Universal Agent Skill</a> •
   <a href="./LICENSE">MIT License</a>
 </p>

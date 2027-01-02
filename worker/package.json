@@ -1,5 +1,6 @@
 {
 	"name": "send-to-agent-inbox",
+	"version": "1.9.0",
 	"private": true,
 	"type": "module",
 	"scripts": {

@@ -876,3 +876,64 @@ async def test_security_audit_regressions(
     )
     db.delete_item(row["id"], delete_files=True)
     assert outside_file.exists()
+
+
+def test_upgrade_never_runs_remote_git_and_version_is_1_9_0(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import argparse
+    import inspect
+    import subprocess
+
+    import send_to_agent
+    from send_to_agent import setup_wizard
+
+    # 1. Version references match 1.9.0
+    assert send_to_agent.__version__ == "1.9.0"
+
+    # 2. setup_wizard contains zero subprocess git calls or remote-reset tokens
+    import re
+
+    wizard_src = inspect.getsource(setup_wizard)
+    assert not re.search(r'["\']git["\']', wizard_src)
+    assert ("origin" + "/main") not in wizard_src
+    upgrade_src = inspect.getsource(setup_wizard.cmd_upgrade)
+    for token in ("fetch", "pull", "clone", "reset"):
+        assert token not in upgrade_src
+
+    # 3. Running cmd_upgrade even with a .git directory never invokes git
+    fake_home = tmp_path / "up_home"
+    data_dir = fake_home / ".send-to-agent"
+    repo_dir = data_dir / "repo"
+    (repo_dir / ".git").mkdir(parents=True)
+    (repo_dir / "SKILL.md").write_text("# skill v1.9", encoding="utf-8")
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / ".env").write_text("SEND_TO_AGENT_DEFAULT_AGENT=all\n", encoding="utf-8")
+
+    monkeypatch.setenv("SEND_TO_AGENT_DATA_DIR", str(data_dir))
+    monkeypatch.setattr(setup_wizard, "_repo_root", lambda: repo_dir)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+
+    called_cmds: list[list[str]] = []
+
+    def fake_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        called_cmds.append([str(c) for c in cmd])
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    ns = argparse.Namespace(
+        source_dir="",
+        deploy_cloudflare=False,
+        with_transcribe=False,
+        no_transcribe=False,
+        skip_git=False,
+        skip_sync=True,
+        skip_backup=False,
+        yes=True,
+        lang="en",
+    )
+    rc = setup_wizard.cmd_upgrade(ns)
+    assert rc == 0
+    assert not any(cmd and Path(cmd[0]).name == "git" for cmd in called_cmds)
+

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-line data-preserving upgrader for send-to-agent (macOS / Linux).
+# One-line data-preserving upgrader for send-to-agent v1.9 (1.9.0) (macOS / Linux).
 # Safely upgrades code, dependencies, SKILL.md, and DB schema while preserving ALL
 # previously saved videos, transcripts, notes, knowledge.db, and .env credentials.
 # Usage:
@@ -79,7 +79,7 @@ require_cmd git "https://git-scm.com/"
 require_cmd uv "curl -LsSf https://astral.sh/uv/install.sh | sh"
 
 printf "\n==================================================\n"
-printf "  %s\n" "$(msg "send-to-agent — Veri Korumali Guncelleme (Upgrade)" "send-to-agent — Data-Preserving Upgrade")"
+printf "  %s\n" "$(msg "send-to-agent v1.9 — Veri Korumali Guncelleme (Upgrade)" "send-to-agent v1.9 — Data-Preserving Upgrade")"
 printf "==================================================\n\n"
 
 mkdir -p "${INSTALL_BASE}"

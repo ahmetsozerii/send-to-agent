@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-line bilingual installer for send-to-agent (macOS / Linux).
+# One-line bilingual installer for send-to-agent v1.9 (1.9.0) (macOS / Linux).
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/install.sh | bash
 
@@ -11,7 +11,7 @@ REPO_DIR="${INSTALL_BASE}/repo"
 TTY_IN="/dev/tty"
 
 printf "\n==================================================\n"
-printf "  send-to-agent — Quick Installer\n"
+printf "  send-to-agent v1.9 — Quick Installer\n"
 printf "==================================================\n\n"
 
 LANG_CHOICE="1"

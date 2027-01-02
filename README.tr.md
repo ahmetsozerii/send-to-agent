@@ -2,7 +2,7 @@
   <img src="./assets/logo.svg" alt="send-to-agent logosu" width="128" height="128" />
 </p>
 
-<h1 align="center">send-to-agent (Ajanına Yolla)</h1>
+<h1 align="center">send-to-agent (Ajanına Yolla) <small>v1.9</small></h1>
 
 <p align="center">
   <strong>Telefonda gördüğün yapay zeka ve yazılım taktiklerini tek dokunuşla AI ajanlarına öğret.</strong><br/>
@@ -10,8 +10,9 @@
 </p>
 
 <p align="center">
+  <strong>Sürüm v1.9 (1.9.0)</strong> •
   <a href="./README.md">🇬🇧 English README</a> •
-  <a href="./docs/setup-guide.tr.md">📱 Görsel Mobil Kurulum Rehberi</a> •
+  <a href="./docs/setup-guide.tr.md">📱 Mobil & Bilgisayar Kurulum Rehberi</a> •
   <a href="./skills/send-to-agent/SKILL.md">🧠 Evrensel Ajan Skill'i</a> •
   <a href="./LICENSE">MIT Lisans</a>
 </p>

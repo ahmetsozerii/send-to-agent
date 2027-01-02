@@ -237,7 +237,7 @@ def fetch_github_repo_content(
     canonical = f"https://github.com/{owner}/{repo}"
     headers = {
         "Accept": "application/vnd.github+json",
-        "User-Agent": "send-to-agent-mcp/0.5",
+        "User-Agent": "send-to-agent-mcp/1.9",
     }
     description = ""
     topics: list[str] = []
@@ -320,7 +320,7 @@ def fetch_web_article_content(
         return fetch_github_repo_content(gh[0], gh[1], timeout=timeout)
 
     headers = {
-        "User-Agent": "Mozilla/5.0 (compatible; send-to-agent/0.5; +https://github.com/ahmetsozerii/send-to-agent)",
+        "User-Agent": "Mozilla/5.0 (compatible; send-to-agent/1.9; +https://github.com/ahmetsozerii/send-to-agent)",
         "Accept": "text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.8",
     }
 

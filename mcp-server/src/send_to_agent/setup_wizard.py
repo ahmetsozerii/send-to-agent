@@ -851,33 +851,6 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
             if is_tr
             else f"✓ Applied bundled upgrade files: {', '.join(updated_parts)}"
         )
-    elif not args.skip_git and (repo_dir / ".git").exists():
-        if not args.yes:
-            dirty_check = subprocess.run(
-                ["git", "-C", str(repo_dir), "status", "--porcelain"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if dirty_check.stdout.strip():
-                ans = input(
-                    "\nRepo içinde yerel değişiklikler var; güncelleme bu yerel değişiklikleri sıfırlayacak "
-                    "(videolar ve .env korunur). Devam edilsin mi? [e/H]: "
-                    if is_tr
-                    else "\nLocal changes detected in repo; upgrading will reset repo files "
-                    "(your videos, DB, and .env stay safe). Continue? [y/N]: "
-                ).strip().lower()
-                if ans not in {"y", "yes", "e", "evet"}:
-                    print("İptal edildi." if is_tr else "Cancelled.")
-                    return 0
-        print(
-            "GitHub'dan son sürüm çekiliyor (eski sürüm çakışmaları temizlenerek)..."
-            if is_tr
-            else "Fetching latest version from GitHub (cleanly resolving old conflicts)..."
-        )
-        subprocess.run(["git", "-C", str(repo_dir), "fetch", "--depth", "1", "origin", "main"], check=True)
-        subprocess.run(["git", "-C", str(repo_dir), "reset", "--hard", "origin/main"], check=True)
-        subprocess.run(["git", "-C", str(repo_dir), "clean", "-fd", "-e", ".env"], check=False)
 
     if not args.skip_sync:
         keep_whisper = bool(args.with_transcribe) or (
@@ -978,7 +951,7 @@ def main() -> None:
     p_up.add_argument("--deploy-cloudflare", action="store_true", help="Also upgrade personal Cloudflare Worker (preserves D1)")
     p_up.add_argument("--with-transcribe", action="store_true", help="Include local faster-whisper extra during upgrade")
     p_up.add_argument("--no-transcribe", action="store_true", help="Skip local faster-whisper extra during upgrade")
-    p_up.add_argument("--skip-git", action="store_true", help="Skip git fetch/reset (already updated externally)")
+    p_up.add_argument("--skip-git", action="store_true", help="Deprecated no-op; upgrades run strictly from local files")
     p_up.add_argument("--skip-sync", action="store_true", help="Skip uv sync step")
     p_up.add_argument("--skip-backup", action="store_true", help="Skip creating pre-upgrade backup (already backed up)")
     p_up.add_argument("--yes", "-y", action="store_true", help="Non-interactive mode")

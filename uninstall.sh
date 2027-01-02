@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-line bilingual uninstaller for send-to-agent (macOS / Linux).
+# One-line bilingual uninstaller for send-to-agent v1.9 (1.9.0) (macOS / Linux).
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/uninstall.sh | bash
 # Options:
@@ -105,7 +105,7 @@ if [ -d "${INSTALL_BASE}" ]; then
 fi
 
 printf "\n==================================================\n"
-printf "  %s\n" "$(msg "send-to-agent — Kaldirma Araci" "send-to-agent — Uninstaller")"
+printf "  %s\n" "$(msg "send-to-agent v1.9 — Kaldirma Araci" "send-to-agent v1.9 — Uninstaller")"
 printf "==================================================\n\n"
 
 if [ "${#TARGETS[@]}" -eq 0 ]; then

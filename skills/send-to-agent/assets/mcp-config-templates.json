@@ -1,0 +1,52 @@
+{
+  "_notes": "send-to-agent v1.9.0: Replace /ABSOLUTE/PATH/TO/send-to-agent/mcp-server with your local extracted send-to-agent/mcp-server directory path. Set SEND_TO_AGENT_DEFAULT_AGENT differently per AI agent to route videos from one phone to separate agents on the same computer.",
+  "antigravity_mcp_config_json": {
+    "mcpServers": {
+      "send-to-agent": {
+        "command": "uv",
+        "args": [
+          "run",
+          "--directory",
+          "/ABSOLUTE/PATH/TO/send-to-agent/mcp-server",
+          "send-to-agent-mcp"
+        ],
+        "env": {
+          "SEND_TO_AGENT_DEFAULT_AGENT": "antigravity"
+        }
+      }
+    }
+  },
+  "claude_code_or_desktop_mcp_json": {
+    "mcpServers": {
+      "send-to-agent": {
+        "command": "uv",
+        "args": [
+          "run",
+          "--directory",
+          "/ABSOLUTE/PATH/TO/send-to-agent/mcp-server",
+          "send-to-agent-mcp"
+        ],
+        "env": {
+          "SEND_TO_AGENT_DEFAULT_AGENT": "claude"
+        }
+      }
+    }
+  },
+  "cursor_mcp_json": {
+    "mcpServers": {
+      "send-to-agent": {
+        "command": "uv",
+        "args": [
+          "run",
+          "--directory",
+          "/ABSOLUTE/PATH/TO/send-to-agent/mcp-server",
+          "send-to-agent-mcp"
+        ],
+        "env": {
+          "SEND_TO_AGENT_DEFAULT_AGENT": "cursor"
+        }
+      }
+    }
+  },
+  "codex_config_toml_snippet": "[mcp_servers.send-to-agent]\ncommand = \"uv\"\nargs = [\"run\", \"--directory\", \"/ABSOLUTE/PATH/TO/send-to-agent/mcp-server\", \"send-to-agent-mcp\"]\nenv = { SEND_TO_AGENT_DEFAULT_AGENT = \"codex\" }"
+}

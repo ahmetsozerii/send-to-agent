@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    One-line data-preserving upgrader for send-to-agent (Windows PowerShell).
+    One-line data-preserving upgrader for send-to-agent v1.9 (1.9.0) (Windows PowerShell).
     Upgrades code, dependencies, SKILL.md, and DB schema cleanly while preserving ALL
     previously saved videos, transcripts, notes, knowledge.db, and .env credentials.
     Usage:
@@ -50,7 +50,7 @@ foreach ($tool in @("git", "uv")) {
 
 Write-Host ""
 Write-Host "==================================================" -ForegroundColor Cyan
-Write-Host (Msg "  send-to-agent — Veri Korumali Guncelleme (Upgrade)" "  send-to-agent — Data-Preserving Upgrade") -ForegroundColor Cyan
+Write-Host (Msg "  send-to-agent v1.9 — Veri Korumali Guncelleme (Upgrade)" "  send-to-agent v1.9 — Data-Preserving Upgrade") -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
 Write-Host ""
 

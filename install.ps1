@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    One-line bilingual installer for send-to-agent (Windows PowerShell).
+    One-line bilingual installer for send-to-agent v1.9 (1.9.0) (Windows PowerShell).
     Usage:
       irm https://raw.githubusercontent.com/ahmetsozerii/send-to-agent/main/install.ps1 | iex
 #>
@@ -18,7 +18,7 @@ $RepoDir = Join-Path $InstallBase "repo"
 
 Write-Host ""
 Write-Host "==================================================" -ForegroundColor Cyan
-Write-Host "  send-to-agent — Quick Installer (Windows)" -ForegroundColor Cyan
+Write-Host "  send-to-agent v1.9 — Quick Installer (Windows)" -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "Dil secin / Choose language:" -ForegroundColor Cyan
